@@ -523,7 +523,7 @@ details.idle{background:none;border:0;padding:0}details.idle summary{font-size:1
 
 <div class="wrap">
 <header class="top">
-  <div class="brand"><span class="eyebrow">4v4 League · Season One</span><h1>Premier <span class="hl">Playbook</span></h1><span class="tagline"><a href="https://events.subspacereclamation.com/premier" target="_blank" rel="noopener">Official league site ↗</a> · <a href="https://subspacereloaded.com/" target="_blank" rel="noopener">Play Subspace ↗</a></span></div>
+  <div class="brand"><span class="eyebrow">4v4 League · Season One</span><h1>Premier <span class="hl">Playbook</span></h1><span class="tagline"><a href="https://ssrl.gg/" target="_blank" rel="noopener">Official league site ↗</a> · <a href="https://subspacereloaded.com/" target="_blank" rel="noopener">Play Subspace ↗</a></span></div>
   <div style="display:grid;gap:8px;justify-items:end"><div class="ticker" id="ticker"><span class="live"></span>Loading…</div><div class="status" id="status">Loading league data…</div></div>
 </header>
 </div>
@@ -958,7 +958,7 @@ html.lt .chip.duodone{background:#dcf5e4;color:var(--fg)}
 <nav class="tabs" aria-label="Sections"><div id="navbar" aria-hidden="true"></div><div class="row"><div id="gtabs" role="tablist" aria-label="Sections"></div><div role="tablist" id="tabs" style="display:flex;gap:2px"></div><div class="navtools"><button class="kbtn" id="setbtn" aria-label="Settings" aria-haspopup="dialog">⚙ Settings</button><button class="kbtn" id="palbtn" aria-label="Search players, teams and pages">Search<kbd>Ctrl K</kbd></button></div></div></nav>
 <div class="pal" id="pal" role="dialog" aria-label="Quick search"><div class="box"><input id="palin" type="search" placeholder="Jump to a player, team or page…" aria-label="Search"><ul id="palul" role="listbox"></ul></div></div>
 <main class="wrap" id="main"><p class="loading">Loading league data…</p></main>
-<div class="wrap"><footer><span class="about"><b>Premier Playbook</b> is the playbook for players of the <b>Premier 4v4 league</b>. Official schedules, rules and results: <a href="https://events.subspacereclamation.com/premier" target="_blank" rel="noopener">Premier league site ↗</a> (<a href="https://events.subspacereclamation.com/premier/rules" target="_blank" rel="noopener">rules</a>). Play the game, see pracs and player profiles: <a href="https://subspacereloaded.com/" target="_blank" rel="noopener">Subspace ↗</a>, UKU's site. <a class="tl" data-go="links">All links and credits</a>.</span><span>Results and box scores from the league site; prac ratings, ships and records from Subspace. Percentiles compare players with 30+ league minutes. Predictions are leans, not locks: this league is very even.</span><span id="foot"></span></footer></div>
+<div class="wrap"><footer><span class="about"><b>Premier Playbook</b> is the playbook for players of the <b>Premier 4v4 league</b>. Official schedules, rules and results: <a href="https://ssrl.gg/" target="_blank" rel="noopener">Premier league site ↗</a> (<a href="https://ssrl.gg/" target="_blank" rel="noopener">rules</a>). Play the game, see pracs and player profiles: <a href="https://subspacereloaded.com/" target="_blank" rel="noopener">Subspace ↗</a>. <a class="tl" data-go="links">All links and credits</a>.</span><span>Results and box scores from the league site; prac ratings, ships and records from Subspace. Percentiles compare players with 30+ league minutes. Predictions are leans, not locks: this league is very even.</span><span id="foot"></span></footer></div>
 
 <script>
 let meName=null;try{meName=localStorage.getItem("pp-me")}catch(e){}
@@ -2107,7 +2107,7 @@ async function gmPubPull(){const c=gmCfg();let rows=null;
   PPI={rows:await ppIngest(rows),at:Date.now()};lbAlerts();
   if(curView==="gm")gmRefresh();if(document.getElementById("lbroot"))lbRefresh();if(curView==="press")prRefresh();if(curView==="pro")vetRefresh();if(curView==="info")show("info",true);if(curView==="home"){const w=$("#lbhome");if(w)w.outerHTML=lbHomeWidget()}}
 /* ---------- Lobby: player-to-player features on the same form + sheet ---------- */
-const PUBLIC_SITE="https://premier-playbook.netlify.app/";
+const PUBLIC_SITE="https://playbook.ssrl.gg/";
 let PPI={rows:[],at:0},ppLocal=[],ppQ=Promise.resolve();
 function ppIdent(){let k=null;try{k=JSON.parse(localStorage.getItem("pp-id")||"null")}catch(e){}
   if(!k||!k.seed){const hx=n=>{const a=new Uint8Array(n);crypto.getRandomValues(a);return [...a].map(v=>v.toString(16).padStart(2,"0")).join("")};k={id:"u"+hx(6),seed:hx(16),n:0};try{localStorage.setItem("pp-id",JSON.stringify(k))}catch(e){}}return k}
@@ -4100,7 +4100,7 @@ function vRules(){const S=[
   ["Draft and rosters",[["Top-four cap","Each team's four highest-valued players, captain included, may total no more than 30.50. There's no other roster budget."],["Values","0.00–10.00, set by the commissioner from prac rating and last season's salary."],["Draft","Six captains seeded by value (lowest first), snake order over 11 rounds, 66 picks. Picks are final unless the commissioner voids one. Leftover players go one at a time to the lowest-value team."],["Rosters","Only rostered players may play. No trades. A player who leaves may be replaced from undrafted players with commissioner approval."]]],
   ["Conceding, disputes, conduct",[["Conceding","A captain may concede: the game ends 12–X, the conceding team keeps its kills, and its remaining lives count as deaths. It counts as a played loss."],["Disputes","Results come from the game's match record. Disputes go to the commissioner within 24 hours."],["Conduct","Harassment, cheating, aliases, account sharing and deliberate disconnects are prohibited. The commissioner's ruling is final."]]]];
   return `<section class="view"><div class="panel lbhero"><div class="head"><h2>League rules</h2><span class="src">Premier Season One · rules version S1-FORMAT-2026-10-19D</span></div>
-   <p class="lede">A plain summary of the official rules. If anything here differs from the league's page, the league's page wins: <a class="tl" href="https://events.subspacereclamation.com/premier/rules" target="_blank" rel="noopener">official rules ↗</a> (it also has the rulebook PDFs).</p></div>
+   <p class="lede">A plain summary of the official rules. If anything here differs from the league's page, the league's page wins: <a class="tl" href="https://ssrl.gg/" target="_blank" rel="noopener">official rules ↗</a> (it also has the rulebook PDFs).</p></div>
    <div class="grid2">${S.map(([h,L])=>`<div class="panel"><div class="head"><h2>${h}</h2></div><dl class="rulesdl">${L.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl></div>`).join("")}</div></section>`}
 /* ---------- Ship settings ---------- */
 const SHIPS=["Warbird","Javelin","Spider","Leviathan","Terrier","Weasel","Lancaster","Shark"];
@@ -4146,7 +4146,7 @@ function vPro(){const cfg=gmCfg();const P=vetPosts();const F=vetS.cat==="all"?P:
      <dl class="rulesdl">${SS_HISTORY.map(([y,t])=>`<dt>${y}</dt><dd>${t}</dd>`).join("")}</dl><p class="src">Were you there? Add the parts the history books miss as a “History & stories” note.</p></div>
     <div class="panel"><div class="head"><h2>Reference</h2></div><ul class="tight">
      <li><a class="tl" href="https://subspacereloaded.com/" target="_blank" rel="noopener">Subspace ↗</a> <span class="src">where the league and pracs are played</span></li>
-     <li><a class="tl" href="https://events.subspacereclamation.com/premier/rules" target="_blank" rel="noopener">Premier rules ↗</a> <span class="src">SVS league settings, subs, overtime</span> · <a class="tl" data-go="rules">summary</a></li>
+     <li><a class="tl" href="https://ssrl.gg/" target="_blank" rel="noopener">Premier rules ↗</a> <span class="src">SVS league settings, subs, overtime</span> · <a class="tl" data-go="rules">summary</a></li>
      <li><a class="tl" data-go="ships">Ship settings</a> <span class="src">screenshots and settings per ship</span></li>
      ${(cur.links||[]).map(l=>`<li><a class="tl" href="${esc(l.u)}" target="_blank" rel="noopener">${esc(l.t)} ↗</a>${l.d?` <span class="src">${esc(l.d)}</span>`:""}</li>`).join("")}</ul>
      <p class="src">Curated articles, settings files and links go in “From the archive” and here. Send them to the site admin.</p></div></div>
@@ -5649,7 +5649,7 @@ setBox.addEventListener("change",e=>{const t=e.target;
 custBar.addEventListener("click",e=>{if(e.target.closest("[data-custdone]")){document.body.classList.remove("customize");custBar.hidden=true;show(curView,true)}});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!setBox.hidden)closeSet()});
 /* ===== round 3: deep links, what's new, phone bar, install, archive, playoffs, player vs player ===== */
-const SHARE_BASE="https://premier-playbook.netlify.app/";
+const SHARE_BASE="https://playbook.ssrl.gg/";
 NAVG.find(g=>g[0]==="league")[2].push("playoffs");
 NAVG.find(g=>g[0]==="teams")[2].push("pvp");
 NAVG.find(g=>g[0]==="rec")[2].splice(1,0,"archive");
@@ -5780,7 +5780,7 @@ const isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent),standalone=matchMedia(
 function installHtml(){if(standalone)return `<p class="src">✅ Installed: you're using the app version.</p>`;
   return `${instEvt?`<button class="chip" data-install="1" style="background:var(--accent);color:var(--on-accent);border-color:var(--accent)">📱 Install the app</button>`:""}<p class="src">${isIOS?"On iPhone: open the site in Safari, tap Share, then <b>Add to Home Screen</b>.":"On Android: open the site in Chrome, tap ⋮, then <b>Install app</b> or <b>Add to Home screen</b>. On a computer: the install icon in Chrome's address bar."} Works on the public copy of this site.</p>`}
 document.addEventListener("click",async e=>{if(!e.target.closest("[data-install]")||!instEvt)return;instEvt.prompt();try{await instEvt.userChoice}catch(_){}instEvt=null;if(!setBox.hidden)renderSet()});
-if("serviceWorker" in navigator&&/netlify\.app$/.test(location.hostname)){try{navigator.serviceWorker.register("sw.js")}catch(e){}}
+if("serviceWorker" in navigator&&/(^|\.)netlify\.app$|^playbook\.ssrl\.gg$/.test(location.hostname)){try{navigator.serviceWorker.register("sw.js")}catch(e){}}
 
 /* header: one tidy status card */
 try{const h=document.querySelector("header.top>div:last-child");if(h)h.classList.add("hcard")}catch(e){}
@@ -7630,7 +7630,7 @@ const LINKS=[
   ["Season One hub",EV+"/premier","everything Premier Season One",0],
   ["Archive",EV+"/archive","league history",0],
   ["League site","https://www.subspacereclamation.com/","the main league site",0]]],
- ["Subspace · game by Crescendo, site by UKU",[
+ ["Subspace · game by Crescendo",[
   ["Subspace",SR+"/","play the game, player profiles",0],
   ["Prac match list",SR+"/matches?variant=standard","every Standard Fours prac, used to find new pracs",1],
   ["Prac match pages",SR+"/matches/svs-4v4-3200","stats and kill feed of each prac (example)",1],
@@ -7646,8 +7646,7 @@ function vLinks(){const used=LINKS.reduce((a,[,L])=>a+L.filter(x=>x[3]).length,0
    ${LINKS.map(([g,L])=>`<div class="panel"><div class="head"><h2>${esc(g)}</h2></div><div class="lkgrid">${L.map(([l,u,n,us])=>`<a class="lkcard" href="${esc(u)}" target="_blank" rel="noopener"><span><b>${esc(l)}</b> ↗ ${us?'<span class="tag lkused">data</span>':""}</span><span class="src">${esc(n)}</span></a>`).join("")}</div></div>`).join("")}
    ${newsPanel(6)}
    <div class="panel"><div class="head"><h2>🙏 Credits</h2></div><ul class="tight">
-    <li><b>Crescendo</b> created the game and keeps developing it.</li>
-    <li><b>UKU</b> runs the game site. Prac stats, the prac ladder and the players-online count come from there.</li>
+    <li><b>Crescendo</b> created the game and keeps developing it, and has published <a class="tl" href="https://ssrl.gg/" target="_blank" rel="noopener">ssrl.gg ↗</a> as open source.</li>
     <li><b>The league organisers</b> run the Premier league. Results, schedule, box scores, rosters and news come from its site.</li>
     <li><b>Players</b> post the event ideas and new pilot tips.</li>
     <li><b>Premier Playbook</b> is a deep dive into match and prac stats, and a place for new pilots and veterans alike to find new things in their game: a player-made manual for getting better, and a place to try new ideas that help the league grow. It's not the official league site.</li></ul></div></section>`}
@@ -8606,6 +8605,8 @@ function mergePrac(j,p){if(!j||!p||!Array.isArray(p.pracMatches))return j;
   if(Array.isArray(p.pracPending))j.pracPending=p.pracPending;return j}
 fetchData=function(){const nc=u=>fetch(u,{cache:"no-cache"}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()});
   const t="?t="+Math.floor(Date.now()/60000),local=()=>nc("data.json");
+  /* round 117: the first load shows the site's own copy at once; fresh league and prac data follow a moment later */
+  if(DATA_FROM_GH&&!fetchData.warm){fetchData.warm=1;return local().then(j=>{setTimeout(()=>{try{load().catch(()=>{})}catch(e){}},1500);return j},()=>fetchData())}
   const prac=nc(PRAC_GH+t).catch(()=>null);
   const lg=DATA_FROM_GH?nc(DATA_GH+t).then(j=>{if(!j||!j.results)throw new Error("bad");return j}).catch(()=>local()):local();
   return Promise.all([lg,prac]).then(([j,p])=>mergePrac(j,p))};
@@ -8697,7 +8698,7 @@ function applyAliases(j){const map={};Object.entries(j.aliases||{}).forEach(([a,
       if(main.w!=null)out.w=G.reduce((a,x)=>a+(x.w||0),0);if(main.l!=null)out.l=G.reduce((a,x)=>a+(x.l||0),0);return out})});
   return j}
 const DATA_GH="https://raw.githubusercontent.com/captor-ss/premier-playbook/main/data.json";
-const DATA_FROM_GH=/(^|\.)netlify\.app$/.test(location.hostname);
+const DATA_FROM_GH=/(^|\.)netlify\.app$|^playbook\.ssrl\.gg$/.test(location.hostname);
 function fetchData(){const local=()=>fetch("data.json",{cache:"no-cache"}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()});
   if(!DATA_FROM_GH)return local();
   const gh=fetch(DATA_GH+"?t="+Math.floor(Date.now()/60000),{cache:"no-cache"}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()});
@@ -8728,7 +8729,9 @@ function load(first){return fetchData().then(j=>{/* round 77: bad numbers in pra
   $("#foot").textContent=`Data file updated ${D.updated}. Prac rankings ${D.pracUpdated}. This page checks for new data every 3 minutes while it's open.`;
   if(first){let start=(location.hash||"").slice(1);if(!/^(player|match|vs)\//.test(start)){start="home"}show(start);let sk=null;try{sk=sessionStorage.getItem("pp-gate-skip")}catch(e){}if(!meName&&!sk)openGate()}
   else if(changed){const typing=document.activeElement&&/INPUT|SELECT/.test(document.activeElement.tagName);if(!typing)show(curView,true)}})}
-load(true).catch(err=>{$("#main").innerHTML=`<p class="loading">League data didn't load (${esc(err.message)}). Reload the page to try again.</p>`;$("#status").textContent="Data unavailable"});
+/* round 117: the first load waits until the whole page script has run, so every later round is in place before the first render */
+const __ppGo=()=>load(true).catch(err=>{$("#main").innerHTML=`<p class="loading">League data didn't load (${esc(err.message)}). Reload the page to try again.</p>`;$("#status").textContent="Data unavailable"});
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",__ppGo);else __ppGo();
 setInterval(()=>{if(!document.hidden)load(false).catch(()=>{})},180000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&D)load(false).catch(()=>{})});
 </script>
@@ -9085,7 +9088,7 @@ function fpBuild(){const el=document.createElement("div");el.id="fp";el.hidden=t
    <div class="fp-scene" aria-label="Hangar view"><button class="snd" data-fpa="snd" aria-label="Sound on or off" title="Sound">🔊</button></div>
   </div>
   <div class="fp-bar t"></div><div class="fp-bar b"></div>
-  <div class="fp-cred"><span class="t">A deep dive into 4v4, the SVS Subspace game format</span><span class="d">·</span><span><i class="lb">Join to play: </i><a href="https://subspacereloaded.com/" target="_blank" rel="noopener">Subspace ↗</a></span><span class="d">·</span><span><a href="https://subspacereloaded.com/download" target="_blank" rel="noopener">Download<i class="lb"> the client for Windows</i> ↗</a></span><span class="d">·</span><span><i class="lb">Official league site: </i><a href="https://www.subspacereclamation.com/" target="_blank" rel="noopener">League site ↗</a></span></div><div class="fp-flash"></div>
+  <div class="fp-cred"><span class="t">A deep dive into 4v4, the SVS Subspace game format</span><span class="d">·</span><span><i class="lb">Join to play: </i><a href="https://subspacereloaded.com/" target="_blank" rel="noopener">Subspace ↗</a></span><span class="d">·</span><span><a href="https://subspacereloaded.com/download" target="_blank" rel="noopener">Download<i class="lb"> the client for Windows</i> ↗</a></span><span class="d">·</span><span><i class="lb">Official league site: </i><a href="https://ssrl.gg/" target="_blank" rel="noopener">League site ↗</a></span></div><div class="fp-flash"></div>
   <div class="fp-tag" hidden></div>
   <div class="fp-hud" aria-hidden="true"><div class="fp-hp" role="dialog" aria-label="Ship details"></div></div>`;
  document.body.appendChild(el);
@@ -10253,6 +10256,195 @@ document.addEventListener("change",e=>{const i=e.target.closest("[data-shwho]");
 .shbar{display:flex;height:16px;border-radius:8px;overflow:hidden;gap:2px;margin:4px 0 6px}.shbar span{min-width:3px}.shleg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.9em;margin-bottom:10px}.shleg i,.shdot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:baseline}
 .shtab td,.shtab th{white-space:nowrap}.shlast{display:flex;flex-wrap:wrap;gap:3px;margin-top:4px}.shg{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:5px;font-size:.75em;font-weight:700;cursor:pointer;background:var(--line);color:var(--fg);text-decoration:none}.shg.w{background:color-mix(in srgb,var(--good) 35%,transparent)}.shg.l{background:color-mix(in srgb,var(--bad) 35%,transparent)}`;document.head.appendChild(st)}
 {const _ar=afterRender;afterRender=function(v){_ar(v);if(v!=="coach")return;try{const S=document.querySelector("#main section.view");if(!S||S.querySelector(".shpanel"))return;const h=shPanel();if(!h)return;const a=S.querySelector(".pwcoach")||S.querySelector(".coachhero");a?a.insertAdjacentHTML("afterend",h):S.insertAdjacentHTML("afterbegin",h)}catch(e){console.error(e)}}}
+</script>
+
+<script>
+/* ===== round 111: footer link to the new official league site ssrl.gg (Season Two) ===== */
+try{SITE_LOG.unshift(["2026-11-24","New official league site for Season Two: ssrl.gg, linked at the bottom of every page","links"])}catch(e){console.error(e)}
+try{const a=document.querySelector("footer .about");if(a&&!a.querySelector(".ssrl"))a.insertAdjacentHTML("beforeend",' <span class="ssrl">Official Season Two: <a href="https://ssrl.gg/" target="_blank" rel="noopener"><b>ssrl.gg ↗</b></a>.</span>')}catch(e){console.error(e)}
+</script>
+
+<script>
+/* ===== round 112: footer names the league site (Subspace Reloaded Leagues) and adds the off-season test salary league (Subspace Manager) ===== */
+try{SITE_LOG.unshift(["2026-11-24","Footer: Subspace Manager, an off-season test of a salary-based league (not the official Season Two)","links"])}catch(e){console.error(e)}
+try{const a=document.querySelector("footer .about");if(a){const o=a.querySelector(".ssrl");if(o)o.remove();if(!a.querySelector(".ssrl2"))a.insertAdjacentHTML("beforeend",' <span class="ssrl2">Official Season Two: <a href="https://ssrl.gg/" target="_blank" rel="noopener"><b>Subspace Reloaded Leagues – ssrl.gg ↗</b></a>. Off-season test: <a href="https://premier-manager.netlify.app/" target="_blank" rel="noopener">Subspace Manager ↗</a>, a test salary-based league (not the official Season Two).</span>')}}catch(e){console.error(e)}
+</script>
+
+<script>
+/* ===== round 113: Fantasy GM leaves the menus (the salary league moves to Subspace Manager). The page, its panels, the Home tile, the Coach button and Bracket Challenge links stay ===== */
+{try{
+  const isGM=v=>v==="gm";
+  NAVG.forEach(g=>{[g[2],g[3]].forEach(a=>{for(let i=a.length-1;i>=0;i--)if(isGM(a[i]))a.splice(i,1)})});
+  for(let i=NAVG.length-1;i>=0;i--)if(!NAVG[i][2].length&&!NAVG[i][3].length)NAVG.splice(i,1);
+  for(let i=PAGES_ALL.length-1;i>=0;i--)if(isGM(PAGES_ALL[i]))PAGES_ALL.splice(i,1);
+  const GMRE=/Fantasy GM|GM guide/i;
+  for(let i=SITE_LOG.length-1;i>=0;i--){const r=SITE_LOG[i];if(GMRE.test(r[1]))SITE_LOG.splice(i,1)}
+  SITE_LOG.unshift(["2026-11-24","Fantasy GM is out of the menus: the salary-based league moves to Subspace Manager (link at the bottom of every page)","links"]);
+  const bad=x=>x&&GMRE.test(typeof x==="string"?x:String(x.t||""));
+  const _su=siteUpdates;siteUpdates=function(){const a=_su.apply(this,arguments);return Array.isArray(a)?a.filter(x=>!bad(x)):a};
+  const _ni=newsItems;newsItems=function(){const a=_ni.apply(this,arguments);return Array.isArray(a)?a.filter(x=>!bad(x)):a};
+  const strip=()=>{document.querySelectorAll('#bbar [data-qgo="gm"],#bbsheet [data-v="gm"],#bbsheet [data-qgo="gm"],#side [data-v="gm"],#tabs [data-v="gm"],#gtabs [data-g="fgm"]').forEach(e=>e.remove());
+    document.querySelectorAll("p.aw").forEach(e=>{if(!/Fantasy GM champion/.test(e.textContent))return;e.innerHTML=e.innerHTML.replace(/(<br>)?\s*Fantasy GM champion: <b>[^<]*<\/b>\s*\([^)]*\)/g,"").replace(/^\s*<br>/,"").replace(/<br>\s*$/,"");if(!e.textContent.trim())e.remove()})};
+  let q=0;const run=()=>{q=0;strip()};
+  new MutationObserver(()=>{if(!q)q=requestAnimationFrame(run)}).observe(document.body,{childList:true,subtree:true});
+  try{navRender(true)}catch(e){}try{bbarRender()}catch(e){}run();
+}catch(e){console.error(e)}}
+</script>
+<script>
+/* ===== round 114: community features removed: prac calls and joins, Pick'em, player-of-the-round and award votes, props, Press room posts and reactions ===== */
+{try{
+  const OFF=new Set(["call","join","cancel","pick","mvp","award","props"]);
+  const _pp=ppPost;ppPost=function(t,d){if(OFF.has(t)||(t==="post"&&!(d&&d.k==="pro")))return false;return _pp.apply(this,arguments)};
+  lbCalls=function(){return []};lbHomeWidget=function(){return '<div id="lbhome"></div>'};
+  predictPickem=function(){return ""};communityVotes=function(){return ""};awardsPanel=function(){return ""};
+  awVotes=function(){return []};awStickers=function(){return ""};
+  const _po=prPosts;prPosts=function(){return _po.apply(this,arguments).filter(p=>p&&p.d&&p.d.k==="pro")};
+  prHomeWidget=function(){return ""};prScoutPanel=function(){return ""};
+  try{PAGE_INFO.home="Next round, standings, hot players and things to watch"}catch(e){}
+  const gone=v=>v==="press"||v==="lobby";
+  NAVG.forEach(g=>{[g[2],g[3]].forEach(a=>{for(let i=a.length-1;i>=0;i--)if(gone(a[i]))a.splice(i,1)})});
+  for(let i=VIEWS.length-1;i>=0;i--)if(gone(VIEWS[i][0]))VIEWS.splice(i,1);
+  for(let i=PAGES_ALL.length-1;i>=0;i--)if(gone(PAGES_ALL[i]))PAGES_ALL.splice(i,1);
+  const _sh=show;show=function(id,keep){if(gone(id))id="home";return _sh.call(this,id,keep)};
+  const CRE=/Press room|Pick.em|prac call|Prac call|Community (votes|awards)|player of the round vote|props/;
+  for(let i=SITE_LOG.length-1;i>=0;i--)if(CRE.test(SITE_LOG[i][1])||gone(SITE_LOG[i][2]))SITE_LOG.splice(i,1);
+  SITE_LOG.unshift(["2026-11-24","Removed: prac calls, Pick'em, player-of-the-round and award votes, props and the Press room","home"]);
+  const bad=x=>x&&(typeof x==="string"?CRE.test(x):(gone(x.go)||CRE.test(String(x.t||""))));
+  const _su=siteUpdates;siteUpdates=function(){const a=_su.apply(this,arguments);return Array.isArray(a)?a.filter(x=>!bad(x)):a};
+  const _ni=newsItems;newsItems=function(){const a=_ni.apply(this,arguments);return Array.isArray(a)?a.filter(x=>!bad(x)):a};
+  const strip=()=>{document.querySelectorAll('[data-go="press"],[data-go="lobby"],[data-v="press"],[data-v="lobby"]').forEach(e=>{const p=e.previousSibling;if(p&&p.nodeType===3)p.textContent=p.textContent.replace(/\s*[·|]\s*$/," ");e.remove()})};
+  let q=0;const run=()=>{q=0;strip()};
+  new MutationObserver(()=>{if(!q)q=requestAnimationFrame(run)}).observe(document.body,{childList:true,subtree:true});
+  try{navRender(true)}catch(e){}run();
+  if(gone(curView)||/^#(press|lobby)$/.test(location.hash))show("home");
+}catch(e){console.error(e)}}
+</script>
+
+<script>
+/* ===== round 115: settings and saved choices follow the pilot: stored in the shared sheet (type "st"), restored on any device with the same pilot name. Signing keys and the name itself stay in the browser ===== */
+{try{
+  const KEYS=["pp-ui","pp-theme","pp-picks","pp-dream","pp-ana","pp-pqlines","pp-tqtab","pp-duotab","pp-guess","pp-seenp","pp-new","pp-ev-seen"];
+  const DROP=["pp-seenp","pp-guess","pp-ana","pp-dream"],MAX=5500,WAIT=45000;
+  const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+  const snap=()=>{const o={};KEYS.forEach(k=>{const v=ls.get(k);if(v!=null&&v!=="")o[k]=v});return o};
+  const str=o=>JSON.stringify(KEYS.filter(k=>k in o).map(k=>[k,o[k]]));
+  const who=()=>meName?nrm(aliasOf(meName)):"";
+  const ready=()=>!!(meName&&gmCfg()&&gmPubState==="on"&&PPI.at);
+  let base=null,baseWho="",changedAt=0,pending=null;
+  const remote=()=>{const w=who();let best=null;ppEvents().forEach(e=>{if(e.t!=="st"||!e.d||!e.d.v||typeof e.d.v!=="object"||nrm(aliasOf(e.n||""))!==w)return;const at=+e.d.at||0;if(!best||at>best.at)best={at,v:e.d.v}});return best};
+  const write=r=>{KEYS.forEach(k=>{if(typeof r.v[k]==="string")ls.set(k,r.v[k])});ls.set("pp-sync-at",String(r.at));ls.set("pp-sync-who",who())};
+  function push(){const v=snap();let d={at:Date.now(),v};for(const k of DROP){if(JSON.stringify(d).length<=MAX)break;delete v[k]}if(JSON.stringify(d).length>MAX)return;
+    if(ppPost("st",d)){base=str(snap());changedAt=0;ls.set("pp-sync-at",String(d.at));ls.set("pp-sync-who",who())}}
+  function tick(force){try{if(pending||!ready())return;const w=who();
+    if(baseWho!==w){baseWho=w;base=null;changedAt=0}
+    const cur=str(snap());const at=ls.get("pp-sync-who")===w?(+ls.get("pp-sync-at")||0):0;const r=remote();
+    if(r&&r.at>at&&str(r.v)!==cur&&!changedAt){
+      if(performance.now()<30000||document.hidden){write(r);location.reload();return}
+      pending=r;try{toast("Your saved settings from another device load next time you open the site")}catch(e){}return}
+    if(base===null){base=cur;return}
+    if(cur!==base){if(!changedAt)changedAt=Date.now();if(force||Date.now()-changedAt>=WAIT)push()}else changedAt=0}catch(e){console.error(e)}}
+  addEventListener("pagehide",()=>{if(pending){write(pending);pending=null}});
+  const _g=gmPubPull;gmPubPull=async function(){const r=await _g.apply(this,arguments);tick();return r};
+  setInterval(tick,15000);window.ppSyncNow=()=>tick(true);
+  SITE_LOG.unshift(["2026-11-24","Your settings, theme, pinned and hidden pages and saved picks now follow your pilot name to any device","home"]);
+}catch(e){console.error(e)}}
+</script>
+
+<script>
+/* ===== round 116: Season One is over: draft teams no longer show next to pilots on prac, training and personal pages. Teams stay on the Season One league pages and the archive ===== */
+{try{
+  const CLEAN=new Set(["coach","me","practice","quests","duos","hub","prac","pro","ships","praclab","playbook","progress","shiproles","zone","pracmap","patterns","value","events","newpilot","lag","guess"]);
+  const g=NAVG.find(x=>x[0]==="teams");if(g)g[1]="Season One teams";
+  const strip=()=>{if(!CLEAN.has(curView))return;const M=document.querySelector("#main");if(!M)return;
+    const T=new Set(Object.keys(D.rosters||{}));const isT=x=>T.has(String(x||"").trim());
+    M.querySelectorAll(".tag[data-tteam],.tag.nl,span.tag").forEach(e=>{if(!e.matches("[data-tteam],.nl")&&!isT(e.textContent))return;const p=e.previousSibling;if(p&&p.nodeType===3&&!p.textContent.trim())p.remove();e.remove()});
+    if(curView==="me"){M.querySelectorAll(".top>.tm").forEach(e=>{if(isT(e.textContent))e.remove()});return}
+    M.querySelectorAll("table").forEach(t=>{const hr=t.querySelector("thead tr");if(!hr)return;const i=[...hr.children].findIndex(th=>/^team$/i.test(th.textContent.trim()));if(i<0||![...hr.children].some(th=>/^(pilot|player|name)$/i.test(th.textContent.trim())))return;
+      t.querySelectorAll("tr").forEach(r=>{const c=r.children[i];if(c&&(c.tagName==="TH"||isT(c.textContent)||!c.textContent.trim()))c.remove()})});
+    const tre=new RegExp("\\s*·?\\s(?:"+[...T].map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|")+")(?=\\s|$)");
+    M.querySelectorAll("svg text,button.chip[data-secgo]").forEach(e=>{if(e.children.length)return;const v=e.textContent;if(tre.test(v))e.textContent=v.replace(tre,"")})};
+  let q=0;const run=()=>{q=0;try{strip()}catch(e){}};
+  new MutationObserver(()=>{if(!q)q=requestAnimationFrame(run)}).observe(document.body,{childList:true,subtree:true});
+  SITE_LOG.unshift(["2026-11-24","Season One draft teams no longer show next to pilots on prac and training pages; the teams live on in the Season One pages and the archive","archive"]);
+  try{navRender(true)}catch(e){}run();
+}catch(e){console.error(e)}}
+</script>
+
+<style>
+/* ===== round 117: the landing screen is a small see-through welcome window over the real site; no team on it ===== */
+#fp{background:rgba(2,4,9,.38)!important;display:grid;place-items:center;overflow:auto;padding:16px}
+#fp[hidden]{display:none!important}
+#fp .fp-stage,#fp .fp-grade,#fp .fp-bar,#fp .fp-brand,#fp .fp-cred,#fp .fp-scene,#fp .fp-top,#fp .fp-fleet,#fp .fp-flash,#fp .fp-tag{display:none!important}
+#fp .fp-ui{position:static!important;inset:auto!important;display:block;transform:none!important}
+#fp .fp-card{position:relative!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;transform:none!important;width:min(380px,calc(100vw - 32px))!important;background:linear-gradient(180deg,rgba(14,19,32,.74),rgba(6,9,17,.8))!important;backdrop-filter:blur(6px)!important}
+#fp .fp-card .fp-ac{bottom:auto!important;top:auto}
+html.fp-lock,html.fp-lock body{overflow:auto!important}
+</style>
+<script>
+/* ===== round 117: welcome window behaviour: click outside to close, no draft team on the card ===== */
+{try{
+  const fix=()=>{const el=document.getElementById("fp");if(!el)return;
+    if(!el.dataset.r117){el.dataset.r117="1";el.addEventListener("click",e=>{if(e.target!==el&&!e.target.classList.contains("fp-ui"))return;if(!meName){try{sessionStorage.setItem("pp-gate-skip","1")}catch(_){}}try{fpClose()}catch(_){}document.body.classList.remove("hud-on")})}
+    const m=el.querySelector(".fp-meta");if(m){const T=Object.keys((D&&D.rosters)||{});const parts=m.textContent.split(" · ").filter(x=>!T.includes(x.trim()));const t=parts.join(" · ");if(t!==m.textContent){if(t)m.textContent=t;else m.remove()}}
+    const sh=document.getElementById("sethangar");if(sh&&!sh.dataset.r117){sh.dataset.r117="1";const h=sh.querySelector("h3"),p=sh.querySelector("p.src");if(h)h.textContent="Welcome window";if(p)p.textContent="The small welcome window you land on. Skip it to go straight to the stats site.";
+      sh.querySelectorAll("button").forEach(b=>{b.innerHTML=b.innerHTML.replace("🚀 Show the hangar front page","Show the welcome window").replace("Skip front landing page","Skip the welcome window").replace("Open the hangar now","Open the welcome window now")})}
+    const hb=document.getElementById("fpbtn");if(hb&&hb.textContent!=="👋 Welcome"){hb.textContent="👋 Welcome";hb.title="Open the welcome window"}};
+  let q=0;new MutationObserver(()=>{if(!q)q=requestAnimationFrame(()=>{q=0;try{fix()}catch(e){}})}).observe(document.body,{childList:true,subtree:true});fix();
+  SITE_LOG.unshift(["2026-11-24","Faster start: the landing screen is now a small see-through welcome window over the site, and the site loads its own data copy first","home"]);
+}catch(e){console.error(e)}}
+</script>
+
+<script>
+/* ===== round 117: no freeze at start: the training-score ledgers (Hall of Fame, crowns, champions) are worked out in small background steps after the first paint instead of in one long block ===== */
+{try{
+  const _hl=hofLedger;const HLC={s:null,m:new Map()};
+  hofLedger=function(name){if(HLC.s!==stamp){HLC.s=stamp;HLC.m=new Map()}if(HLC.m.has(name))return HLC.m.get(name);const r=_hl.apply(this,arguments);HLC.m.set(name,r);return r};
+  const _ha=hofAll;let force=false,warmS=null,todo=[];
+  const warm=()=>HOFC.s===stamp&&!!HOFC.L;
+  function finish(){force=true;try{_ha()}catch(e){}force=false;try{delete duoC().crowns}catch(e){}
+    try{renderNews()}catch(e){}try{applyRank()}catch(e){}
+    const a=document.activeElement;if(!(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName))){try{if(curView)show(curView,true)}catch(e){}}}
+  function step(){if(warmS!==stamp){start();return}const t0=performance.now();hofBusy=true;
+    try{while(todo.length&&performance.now()-t0<24){const n=todo.pop();try{hofLedger(n)}catch(e){}}}finally{hofBusy=false}
+    if(todo.length)setTimeout(step,16);else finish()}
+  function start(){if(warmS===stamp&&(todo.length||warm()))return;warmS=stamp;todo=[];
+    try{const from=dAdd(today(),-75),N=duoNames(),I=fIdx();todo=Object.keys(I).filter(k=>I[k].some(g=>g.m.date>=from)).map(k=>N[k]||k).reverse()}catch(e){todo=[]}
+    setTimeout(step,60)}
+  hofAll=function(){if(warm())return HOFC;if(force)return _ha.apply(this,arguments);start();throw new Error("hall of fame is warming up")};
+  const need=f=>function(){if(warm())return f.apply(this,arguments);force=true;try{return f.apply(this,arguments)}finally{force=false}};
+  hofAllTime=need(hofAllTime);hofPanel=need(hofPanel);
+}catch(e){console.error(e)}}
+</script>
+
+<script>
+/* ===== round 119: ppExport(): the numbers Premier Manager reads from data.json (export + boxCols). Built by scripts/export_build.js on every data update; nothing on the page uses it ===== */
+const BOX_COLS=["matchId","pilot","team","kills","deaths","assists","minutes","dealtK","takenK","gunHits","gunShots","bombHits","bombShots","forcedRepels","lethal","wastedRepels","wastedRockets","minesLaid","mineHits","subFlag"];
+function ppExport(){
+  const lc=n=>String(n||"").toLowerCase(),cl=v=>Math.max(0,Math.min(100,Math.round(v)));
+  const HS=["ice_cold","cooling","steady","warm","on_fire"];
+  const GL={};try{grindLadder().forEach(x=>GL[lc(x.p)]=x)}catch(e){}
+  const AWK=AWD.map(a=>a[0]),cab={};
+  PM().forEach(m=>{let ga={};try{ga=gameAwards(m)}catch(e){}Object.entries(ga).forEach(([n,a])=>{const o=cab[lc(n)]=cab[lc(n)]||{};a.forEach(k=>o[k]=(o[k]||0)+1)})});
+  const pilots=pracAgg().slice().sort((a,b)=>lc(a.p)<lc(b.p)?-1:1).map(o=>{
+    let pa=null;try{pa=pilotByName(aliasOf(o.p))}catch(e){}
+    const t=pa&&pa.r!=null?rTier(pa.r):null;let gl=GL[lc(o.p)]||null;
+    try{const st=trainState(X.pl.find(q=>lc(q.p)===lc(o.p))||pracOnlyObj(o.p)||{p:o.p,t:null,prac:null});if(st&&isFinite(st.xp)&&st.lv)gl={xp:st.xp,lv:st.lv}}catch(e){}
+    let h=null;try{h=pracHeat(o.p)}catch(e){}
+    let bw=null;try{const m=synergy(o.p).mates[0];if(m)bw={partner:m.p,games:m.g,wins:m.w}}catch(e){}
+    const aw={};let tot=0;AWK.forEach(k=>{const n=(cab[lc(o.p)]||{})[k]||0;aw[k]=n;tot+=n});aw.total=tot;
+    return {name:o.p,team:o.lg||null,games:o.g,wins:o.w,rating:pa&&pa.r!=null?pa.r:null,
+      tier:t?{name:t.n,div:t.div||"",label:t.label,index:t.i}:null,
+      xp:gl?gl.xp:null,level:gl?gl.lv.L:null,levelName:gl?gl.lv.name:null,
+      skills:o.g>=2?{aim:o.sc.Aim,impact:o.sc.Impact,utility:o.sc.Utility,survival:o.sc.Survival,teamplay:o.sc.Teamplay}:null,
+      heat:h?{score:h.h,status:h.g?HS[h.h+2]:"inactive",games7d:h.g,wins7d:h.w}:null,awards:aw,bestWith:bw}});
+  const pairs=twPairs("all").P.filter(o=>o.g>=2).sort((a,b)=>b.g-a.g||(lc(a.a+a.b)<lc(b.a+b.b)?-1:1)).map(o=>[o.a,o.b,cl(50+o.syn*1.5),o.g,o.w]);
+  const teams=(X.order||TEAMS).map(t=>{const q=X.Q.filter(x=>x.t===t);const shape={};SKILLS.forEach((n,i)=>shape[n]=q.length?Math.round(q.reduce((a,x)=>a+x.s[i],0)/q.length):null);
+    const R=((D.rosters||{})[t]||[]).map(aliasOf);let sum=0,n=0,rdy=0;
+    R.forEach(nm=>{try{const lp=X.pl.find(x=>lc(x.p)===lc(nm));const st=trainState(lp||(isPracOnly(nm)?pracOnlyObj(nm):null)||{p:nm,t});if(st&&isFinite(st.ready)){sum+=st.ready;n++;if(st.ready>=.75)rdy++}}catch(e){}});
+    return {team:t,qualified:q.length,shape,readiness:n?Math.round(sum/n*100):null,ready:rdy,roster:R.length}});
+  return {v:1,at:new Date().toISOString(),pracUpdated:D.pracUpdated||null,
+    notes:{skills:"percentile 0-100 among pilots with 2+ logged pracs; null below 2 pracs",heat:"last 7 days of pracs, score -2..2; inactive = no pracs in that time",xp:"training XP and level as shown on the pilot's rank chip",awards:"times a pilot won each per-prac award",bestWith:"teammate with the best win rate together, 2+ pracs",pairs:"chem 0-100 = 50 + 1.5 x (win % together minus the two pilots' usual win %), pairs with 2+ pracs together",teams:"shape = average percentile of the team's qualified Season One players; readiness = average match readiness of the roster, 0-100"},
+    awardKeys:AWK,pilots,pairCols:["a","b","chem","games","wins"],pairs,teams}}
 </script>
 
 </body></html>
