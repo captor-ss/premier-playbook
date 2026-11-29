@@ -78,7 +78,7 @@ async function loadData() {
 
 /* ---------- the preview ---------- */
 function parse(text) {
-  const t = String(text || "").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ").trim();
+  const t = String(text || "").replace(/\*\*|__|`/g, "").replace(/\\([\\*_~`|>\[\]()])/g, "$1").replace(/\s+/g, " ").trim();
   const m = t.match(/Match started\s*[·•\-–|:]\s*([^·•|]+?)\s*[·•|]\s*(.+?)\s+vs\.?\s+(.+)$/i);
   if (!m) return null;
   const names = s => s.split(/\s*,\s*/).map(x => x.trim()).filter(Boolean);
