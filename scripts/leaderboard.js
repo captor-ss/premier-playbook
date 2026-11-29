@@ -156,6 +156,16 @@ function main() {
     WM.forEach(m => m.P.forEach(r => { const k = key(r[0]); if ((all[k] || 0) >= ROOKIE) return; const o = RK[k] = RK[k] || { n: nameOf(r[0]), g: 0, d: 0 }; o.g++; o.d += +r[15] || 0; }));
     const rk = Object.values(RK).filter(o => o.g >= 3 && o.d > 0).sort((a, b) => b.d - a.d).slice(0, 3);
     if (rk.length) w.push(`🌱 **Rookie watch** (under ${ROOKIE} pracs): ` + rk.map(o => `${link(o.n)} +${o.d} in ${o.g}`).join(" · "));
+    // box-score leaders of the week (per prac averages, WK_GAMES+ pracs of 5+ minutes)
+    const mn = v => { const [a, b] = String(v || "0").split(":").map(Number); return (a || 0) + (b || 0) / 60; };
+    const BX = {};
+    WM.forEach(m => m.P.forEach(r => { if (mn(r[13]) < 5) return; const k = key(r[0]), o = BX[k] = BX[k] || { n: nameOf(r[0]), g: 0, gun: 0, gn: 0, bomb: 0, bn: 0, rep: 0, dmg: 0, eff: 0 };
+      o.g++; if (r[10] != null) { o.gun += +r[10]; o.gn++; } if (r[11] != null) { o.bomb += +r[11]; o.bn++; } o.rep += +r[5] || 0; o.dmg += +r[6] || 0; o.eff += +r[8] || 0; }));
+    const BQ = Object.values(BX).filter(o => o.g >= WK_GAMES);
+    const top = (f, fmt) => { const o = BQ.map(o => ({ o, v: f(o) })).filter(x => isFinite(x.v)).sort((a, b) => b.v - a.v)[0]; return o ? `${link(o.o.n)} ${fmt(o.v)}` : null; };
+    const bl = [["🎯 Gun acc", top(o => o.gn ? o.gun / o.gn : NaN, v => Math.round(v) + "%")], ["💣 Bomb acc", top(o => o.bn ? o.bomb / o.bn : NaN, v => Math.round(v) + "%")],
+      ["🛡️ Forced reps", top(o => o.rep / o.g, v => v.toFixed(1) + "/prac")], ["💥 Damage", top(o => o.dmg / o.g, v => Math.round(v) + "k/prac")], ["⚙️ Efficiency", top(o => o.eff / o.g, v => v.toFixed(2))]].filter(x => x[1]);
+    if (bl.length) w.push(`📊 **Box-score leaders** (${WK_GAMES}+ pracs): ` + bl.map(x => `${x[0]} ${x[1]}`).join(" · "));
     if (w.length) embeds.push({ title: "Week in pracs", url: SITE + "#prac", description: w.join("\n").slice(0, 2500), color: 0x3ba7ff });
   }
   // first post of a month: the month that ended

@@ -57,6 +57,7 @@ const RUSH = 10;                       // ladder places gained in 7 days
 const PAIR_STREAK = 8;                 // wins in a row together
 const KILLS = [500, 1000, 1500, 2000, 3000, 5000];
 const RECAP_HOUR = 9, RECAP_MIN_PRACS = 5;
+const SNIPER = 32, BOMBER = 80, WALL = 9, DMG_K = 55, EFF = 1.6, OOPS = 6;   // box-score feats, about the top 0.5 % of pracs each
 const MAX_AGE_H = 36;                  // pracs older than this are recorded but not announced
 const MAX_LINES = 10;                  // most lines in one post
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), "highlights:", ...a);
@@ -120,6 +121,15 @@ function main() {
       else if (go && (r[16] || 0) >= SOLO) add(k, 4, `🗡️ ${who} got **${r[16]} solo kills** in one prac (${r[2]}-${r[3]}-${r[4]}).`);
       else if (go && r[4] >= BIG_A) add(k, 3, `🤝 ${who} set up **${r[4]} assists** in one prac (${r[2]}-${r[3]}-${r[4]}).`);
       if (go && won && r[3] === 0 && r[2] >= UNT_K && mi >= UNT_MIN) add(k, 4, `👻 ${who} went **untouchable**: ${pl(r[2], "kill")}, 0 deaths in ${r[13]}.`);
+      // box-score feats: accuracy, forced repels, damage, efficiency, wasted repels (5+ minutes played)
+      if (go && mi >= 5) {
+        if (r[10] != null && r[10] >= SNIPER) add(k, 3.5, `🎯 **Sniper:** ${who} hit **${r[10]}%** of gun shots (${r[2]}-${r[3]}-${r[4]}).`);
+        else if (r[11] != null && r[11] >= BOMBER) add(k, 3.5, `💣 **Bomb master:** ${who} landed **${r[11]}%** of bombs (${r[2]}-${r[3]}-${r[4]}).`);
+        else if ((+r[5] || 0) >= WALL) add(k, 3.5, `🛡️ **Wall:** ${who} forced **${r[5]} repels** in one prac.`);
+        else if ((+r[6] || 0) >= DMG_K) add(k, 3.5, `💥 **Damage machine:** ${who} dealt **${r[6]}k damage** (took ${r[7]}k).`);
+        else if ((+r[8] || 0) >= EFF && mi >= (mins(m.dur) || 0) - 0.5) add(k, 3.3, `⚙️ **Efficient:** ${who} ran **${r[8]} efficiency** for the whole game.`);
+        else if ((+r[12] || 0) >= OOPS) add(k, 1.5, `😅 **Oops:** ${who} wasted **${r[12]} repels** in one prac.`);
+      }
       // rolling record of this pilot's pracs
       const L = G[k] = G[k] || []; L.push({ d: m.date, w: won, k: r[2], de: r[3] });
       solid[k] = r[2] > r[3] ? (solid[k] || 0) + 1 : 0;

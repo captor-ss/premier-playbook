@@ -46,13 +46,18 @@ function toGame(d) {
   if (m.finalState && m.finalState !== "completed") return { pending: true, err: "state " + m.finalState };
   const T = d.teams.slice().sort((a, b) => a.teamIndex - b.teamIndex);
   if (T.length !== 2 || !T.every(t => t.players && t.players.length)) return { pending: true, err: "teams " + T.length };
-  const rows = [], tags = {}, dead = [0, 0];
+  const rows = [], tags = {}, dead = [0, 0], ext = {};
   T.forEach((t, ti) => t.players.forEach(p => {
     const M = p.metrics || {}; if (!p.metrics) return;
     dead[ti] += M.deaths || 0;
     const dealt = (M.damageDealtGuns || 0) + (M.damageDealtBombs || 0), taken = (M.damageTakenGuns || 0) + (M.damageTakenBombs || 0);
     const ra = p.ratingMuAfter != null ? rate(p.ratingMuAfter, p.ratingSigmaAfter) : null;
     const rb = p.ratingMuBefore != null ? rate(p.ratingMuBefore, p.ratingSigmaBefore) : null;
+    // extra per-pilot numbers for later use: shots, energy, weapon and item usage (fired / landed)
+    const X = {}; Object.entries(M).forEach(([k, v]) => { if (typeof v === "number" && v && /fire|hit|shot|mine|thor|burst|brick|decoy|portal|energy|exchange|item|use/i.test(k)) X[k] = Math.round(v * 100) / 100; });
+    if (M.playingTime && M.weaponEnergySpent != null && X.energyPerSec == null) X.eps = Math.round(M.weaponEnergySpent / M.playingTime);
+    if (Object.keys(X).length) (ext[p.displayName] = X);
+    if (!P.metricKeys) P.metricKeys = Object.keys(M);
     rows.push([p.displayName, ti ? "B" : "A", M.kills || 0, M.deaths || 0, M.assists || 0, r1(M.repelCredit || 0),
       Math.round(dealt / 1000), Math.round(taken / 1000), M.weaponEnergySpent ? r2(dealt / M.weaponEnergySpent) : 0,
       r1((M.killDamage || 0) / 1000), M.firesBullet ? Math.round(100 * M.gunHits / M.firesBullet) : null,
@@ -66,7 +71,11 @@ function toGame(d) {
   const end = m.endedAt || m.startedAt;
   const g = { id, date: hki(end), at: new Date(end).toISOString().slice(0, 16) + "Z", dur: mss(m.durationSec || 0), score, win,
     ff: Math.max(...score) < 12, P: rows };
-  const feed = (d.timeline || []).filter(e => e.kind === "kill" && e.killer && e.player).map(e => [Math.floor(e.t), e.killer, e.player]);
+  if (Object.keys(ext).length) g.X = ext;   // shots, energy, weapon usage per pilot
+  // kill feed: [second, killer, victim, damage credit [[pilot, dmg], ...] (top 3), killer ship, victim ship, 1 = knockout]
+  const feed = (d.timeline || []).filter(e => e.kind === "kill" && e.killer && e.player).map(e => [Math.floor(e.t), e.killer, e.player,
+    (Array.isArray(e.credit) ? e.credit : []).filter(c => c && c.player).slice(0, 3).map(c => [c.player, Math.round(+c.damage || 0)]),
+    e.killerShip != null ? +e.killerShip : null, e.ship != null ? +e.ship : null, e.knockout ? 1 : 0]);
   shipProbe(d); const S = shipTrack(d); if (Object.keys(S).length) g.S = S; else g.Sx = 1;
   return { g, feed, tags };
 }
