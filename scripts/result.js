@@ -20,7 +20,7 @@ const HOOK = process.env.PREVIEW_WEBHOOK || "", DRY = process.env.DRY === "1";
 const SCALE = 240, MAX_AGE_H = 3, MAX_POST = 6;
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), "result:", ...a);
 const md = s => String(s).replace(/([\\*_~`|>\[\]()])/g, "\\$1");
-const link = n => `[**${md(n)}**](${SITE}#player/${encodeURIComponent(n)})`;
+const link = (n, page) => `[**${md(n)}**](${SITE}#player/${encodeURIComponent(page || n)})`;   // shown name, Playbook page
 const mvpScore = r => (+r[2] || 0) + 0.7 * (+r[4] || 0) - 0.4 * (+r[3] || 0) + 0.3 * (+r[16] || 0);
 
 const REPLAY = id => `https://replays.subspacereloaded.com/replay/match/svs-4v4-${id}`;
@@ -53,12 +53,12 @@ function embed(m, AL, feed) {
   else if (pct > 53) head = `✅ Favourite **Team ${m.win}** (${pct}%) won ${wl}`;
   else head = `😱 **Upset!** Team ${m.win} had a ${pct}% chance and won ${wl}`;
   const mvp = W.slice().sort((x, y) => mvpScore(y) - mvpScore(x) || (+y[15] || 0) - (+x[15] || 0))[0];
-  const row = L => L.map(r => `${link(nameOf(r[0]))} ${r[2]}/${r[3]}/${r[4]}${r[15] != null ? ` (${+r[15] >= 0 ? "+" : ""}${r[15]})` : ""}`).join(" · ");
+  const row = L => L.map(r => `${link(r[0], nameOf(r[0]))} ${r[2]}/${r[3]}/${r[4]}${r[15] != null ? ` (${+r[15] >= 0 ? "+" : ""}${r[15]})` : ""}`).join(" · ");
   const lines = [head, "", `**Team A**${m.win === "A" ? " 🏆" : ""}: ${row(A)}`, `**Team B**${m.win === "B" ? " 🏆" : ""}: ${row(B)}`];
   const dk = decider(m, feed || m.feed);
-  if (dk) lines.push("", `🎯 **Deciding kill:** ${link(nameOf(dk.k))} on ${md(nameOf(dk.v))} at **${clock(dk.t)}**, Team ${m.win} led from there to the end · [🎬 watch the replay](${REPLAY(m.id)})`);
+  if (dk) lines.push("", `🎯 **Deciding kill:** ${link(dk.k, nameOf(dk.k))} on ${md(dk.v)} at **${clock(dk.t)}**, Team ${m.win} led from there to the end · [🎬 watch the replay](${REPLAY(m.id)})`);
   else lines.push("", `[🎬 Replay](${REPLAY(m.id)})`);
-  if (mvp) lines.push("", `⭐ **MVP:** ${link(nameOf(mvp[0]))} ${mvp[2]} kills, ${mvp[4]} assist${+mvp[4] === 1 ? "" : "s"}, ${mvp[3]} death${+mvp[3] === 1 ? "" : "s"}${+mvp[16] ? `, ${mvp[16]} solo` : ""}`);
+  if (mvp) lines.push("", `⭐ **MVP:** ${link(mvp[0], nameOf(mvp[0]))} ${mvp[2]}/${mvp[3]}/${mvp[4]} (${mvp[2]} kill${+mvp[2] === 1 ? "" : "s"}, ${mvp[3]} death${+mvp[3] === 1 ? "" : "s"}, ${mvp[4]} assist${+mvp[4] === 1 ? "" : "s"}${+mvp[16] ? `, ${mvp[16]} solo` : ""})`);
   return { title: `Result · ${m.dur || ""}`.trim(), url: SITE + "#prac", description: lines.join("\n").slice(0, 3500), color: pct != null && pct < 47 ? 0xff5a5a : 0x3ad17a, footer: { text: "K/D/A (rating ±) · playbook.ssrl.gg" } };
 }
 
