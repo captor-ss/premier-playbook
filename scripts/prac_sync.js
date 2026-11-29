@@ -71,7 +71,11 @@ function toGame(d) {
   const end = m.endedAt || m.startedAt;
   const g = { id, date: hki(end), at: new Date(end).toISOString().slice(0, 16) + "Z", dur: mss(m.durationSec || 0), score, win,
     ff: Math.max(...score) < 12, P: rows };
-  if (Object.keys(ext).length) g.X = ext;   // shots, energy, weapon usage per pilot
+  if (Object.keys(ext).length) g.X = ext;
+  // replay id for direct video links (field name unknown: look for one in the match data)
+  const rk = Object.keys(m).find(k => /replay/i.test(k)), rv = rk ? m[rk] : d.replayId || (d.replay && (d.replay.id || d.replay.seq));
+  const rid = rv && typeof rv === "object" ? rv.id || rv.seq : rv; if (rid != null && /^\d+$/.test(String(rid))) g.replayId = +rid;
+  if (!P.matchKeys) P.matchKeys = { match: Object.keys(m), top: Object.keys(d) };   // shots, energy, weapon usage per pilot
   // kill feed: [second, killer, victim, damage credit [[pilot, dmg], ...] (top 3), killer ship, victim ship, 1 = knockout]
   const feed = (d.timeline || []).filter(e => e.kind === "kill" && e.killer && e.player).map(e => [Math.floor(e.t), e.killer, e.player,
     (Array.isArray(e.credit) ? e.credit : []).filter(c => c && c.player).slice(0, 3).map(c => [c.player, Math.round(+c.damage || 0)]),

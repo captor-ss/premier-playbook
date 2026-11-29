@@ -23,7 +23,8 @@ const md = s => String(s).replace(/([\\*_~`|>\[\]()])/g, "\\$1");
 const link = (n, page) => `[**${md(n)}**](${SITE}#player/${encodeURIComponent(page || n)})`;   // shown name, Playbook page
 const mvpScore = r => (+r[2] || 0) + 0.7 * (+r[4] || 0) - 0.4 * (+r[3] || 0) + 0.3 * (+r[16] || 0);
 
-const REPLAY = id => `https://replays.subspacereloaded.com/replay/match/svs-4v4-${id}`;
+// replay page: /replay/<replay id> when the match data names one, else the match redirect. ?t= is in 1/100 s.
+const REPLAY = (id, rid) => rid ? `https://replays.subspacereloaded.com/replay/${rid}` : `https://subspacereloaded.com/matches/svs-4v4-${id}`;
 const clock = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 // the go-ahead kill: after it the winners led for the rest of the game
 function decider(m, feed) {
@@ -44,14 +45,14 @@ const CLIP_LEAD = 10;   // replay starts this many seconds before the knockout
 // box score as a fixed-width table: forced reps, damage, efficiency, exchange, lethal, accuracy, waste, time, rating
 function box(L, nm) {
   const pad = (v, n, r) => { v = String(v == null ? "–" : v); return r ? v.padStart(n) : v.padEnd(n); };
-  const head = pad("Pilot", 10) + pad("Rep", 4, 1) + pad("Dmg", 7, 1) + pad("Eff", 5, 1) + pad("Xch", 5, 1) + pad("Leth", 5, 1) + pad("Gun", 5, 1) + pad("Bomb", 5, 1) + pad("W.R/K", 6, 1) + pad("Time", 6, 1) + pad("Rating", 8, 1);
-  const rows = L.map(r => {
-    const xch = (+r[6] || 0) + (+r[7] || 0) ? Math.round(100 * r[6] / (+r[6] + +r[7])) + "%" : "–";
-    const rat = r[14] != null ? `${r[14]}${r[15] != null ? (+r[15] >= 0 ? "+" : "") + r[15] : ""}` : "–";
-    return pad(String(nm(r[0])).slice(0, 9), 10) + pad(r[5], 4, 1) + pad(`${r[6]}/${r[7]}`, 7, 1) + pad(r[8], 5, 1) + pad(xch, 5, 1) + pad(r[9], 5, 1) +
-      pad(r[10] != null ? r[10] + "%" : "–", 5, 1) + pad(r[11] != null ? r[11] + "%" : "–", 5, 1) + pad(`${r[12] || 0}/${r[17] || 0}`, 6, 1) + pad(r[13], 6, 1) + pad(rat, 8, 1);
-  });
-  return [head, ...rows].join("\n");
+  const nmS = r => String(nm(r[0])).slice(0, 9);
+  const xch = r => (+r[6] || 0) + (+r[7] || 0) ? Math.round(100 * r[6] / (+r[6] + +r[7])) + "%" : "–";
+  const rat = r => r[14] != null ? `${r[14]}${r[15] != null ? (+r[15] >= 0 ? "+" : "") + r[15] : ""}` : "–";
+  const t1 = r => pad(nmS(r), 10) + pad(r[5], 4, 1) + pad(`${r[6]}/${r[7]}`, 7, 1) + pad(xch(r), 5, 1) + pad(r[8], 5, 1) + pad(r[9], 5, 1);
+  const t2 = r => pad(nmS(r), 10) + pad(r[10] != null ? r[10] + "%" : "–", 5, 1) + pad(r[11] != null ? r[11] + "%" : "–", 5, 1) + pad(`${r[12] || 0}/${r[17] || 0}`, 6, 1) + pad(r[13], 6, 1) + pad(rat(r), 7, 1);
+  return { t1, t2,
+    h1: pad("Pilot", 10) + pad("Rep", 4, 1) + pad("Dmg", 7, 1) + pad("Xch", 5, 1) + pad("Eff", 5, 1) + pad("Leth", 5, 1),
+    h2: pad("Pilot", 10) + pad("Gun", 5, 1) + pad("Bomb", 5, 1) + pad("W.R/K", 6, 1) + pad("Time", 6, 1) + pad("Rating", 7, 1) };
 }
 // the first pilot out (third death): who, by whom, in what, with how much damage
 function firstOut(m, feed) {
@@ -78,17 +79,24 @@ function embed(m, AL, feed) {
   const mvp = W.slice().sort((x, y) => mvpScore(y) - mvpScore(x) || (+y[15] || 0) - (+x[15] || 0))[0];
   const row = L => L.map(r => `${link(r[0], nameOf(r[0]))} ${r[2]}/${r[3]}/${r[4]}${r[15] != null ? ` (${+r[15] >= 0 ? "+" : ""}${r[15]})` : ""}`).join(" · ");
   const lines = [head, "", `**Team A**${m.win === "A" ? " 🏆" : ""}: ${row(A)}`, `**Team B**${m.win === "B" ? " 🏆" : ""}: ${row(B)}`];
-  lines.push("```", box(A, n => n), "", box(B, n => n).split("\n").slice(1).join("\n"), "```");
+  const bx = box(null, n => n);
+  lines.push("```", bx.h1, ...A.map(bx.t1), "", ...B.map(bx.t1), "```", "```", bx.h2, ...A.map(bx.t2), "", ...B.map(bx.t2), "```");
+  // deciding kill = the first knockout (first pilot out, the game goes 4v3). On a teamkill the enemy who
+  // did the most damage to the victim gets the credit. The replay link starts CLIP_LEAD s before it.
   const fo = firstOut(m, feed || m.feed);
   if (fo) {
-    const cr = Array.isArray(fo[3]) ? fo[3] : [], kd = (cr.find(c => c[0] === fo[1]) || [])[1], as = cr.filter(c => c[0] !== fo[1]);
-    const how = [kd ? `${kd} dmg` : "", as.length ? "assist " + as.map(c => `${md(c[0])} ${c[1]}`).join(", ") : ""].filter(Boolean).join(" · ");
+    const side = {}; m.P.forEach(r => side[r[0]] = r[1]);
+    const cr = Array.isArray(fo[3]) ? fo[3] : [], vSide = side[fo[2]], tk = !!side[fo[1]] && side[fo[1]] === vSide;
+    const foes = cr.filter(c => side[c[0]] && side[c[0]] !== vSide).sort((a, b) => b[1] - a[1]);
+    const hero = tk ? (foes[0] || [null])[0] : fo[1], dmg = hero ? (cr.find(c => c[0] === hero) || [])[1] : null;
+    const help = foes.filter(c => c[0] !== hero).map(c => `${md(c[0])} ${c[1]}`).join(", ");
     const ks = ship(fo[4]), vs = ship(fo[5]), at = Math.max(0, fo[0] - CLIP_LEAD);
-    lines.push(`🎬 **First knockout ${clock(fo[0])}:** ${link(fo[1], nameOf(fo[1]))}${ks ? ` (${ks})` : ""} took out ${md(fo[2])}${vs ? ` (${vs})` : ""}${how ? ` – ${how}` : ""} · [watch from ${clock(at)}](${REPLAY(m.id)}?t=${at})`);
-  }
-  const dk = decider(m, feed || m.feed);
-  if (dk) lines.push("", `🎯 **Deciding kill:** ${link(dk.k, nameOf(dk.k))} on ${md(dk.v)} at **${clock(dk.t)}**, Team ${m.win} led from there to the end · [🎬 watch the replay](${REPLAY(m.id)})`);
-  else if (!fo) lines.push("", `[🎬 Replay](${REPLAY(m.id)})`);
+    const url = m.replayId ? REPLAY(m.id, m.replayId) + "?t=" + Math.round(at * 100) : REPLAY(m.id);
+    const who = hero ? `${link(hero, nameOf(hero))}${!tk && ks ? ` (${ks})` : ""}` : "a teamkill";
+    lines.push("", `🎯 **Deciding kill ${clock(fo[0])}:** ${who} knocked out ${md(fo[2])}${vs ? ` (${vs})` : ""}, **4v3**` +
+      `${tk ? ` (teamkill by ${md(fo[1])}${hero ? `, ${md(hero)} did the most damage` : ""})` : ""}${dmg ? ` · ${dmg} dmg` : ""}${help ? ` · assist ${help}` : ""}` +
+      ` · [🎬 watch from ${clock(at)}](${url})${hero ? ` · pick **${md(hero)}** in the player menu` : ""}`);
+  } else lines.push("", `[🎬 Replay](${REPLAY(m.id, m.replayId)})`);
   if (mvp) lines.push("", `⭐ **MVP:** ${link(mvp[0], nameOf(mvp[0]))} ${mvp[2]}/${mvp[3]}/${mvp[4]} (${mvp[2]} kill${+mvp[2] === 1 ? "" : "s"}, ${mvp[3]} death${+mvp[3] === 1 ? "" : "s"}, ${mvp[4]} assist${+mvp[4] === 1 ? "" : "s"}${+mvp[16] ? `, ${mvp[16]} solo` : ""})`);
   return { title: `Result · ${m.dur || ""}`.trim(), url: SITE + "#prac", description: lines.join("\n").slice(0, 3500), color: pct != null && pct < 47 ? 0xff5a5a : 0x3ad17a, footer: { text: "K/D/A (rating ±) · Rep forced repels · Dmg dealt/taken k · Eff efficiency · Xch dmg exchange · Leth lethal k · W.R/K wasted repels/rockets · playbook.ssrl.gg" } };
 }
