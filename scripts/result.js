@@ -62,6 +62,23 @@ function firstOut(m, feed) {
   return null;
 }
 
+// game story from the kill feed: biggest deficit the winners came back from, clutch 1vN wins
+function story(m, feed) {
+  if (!Array.isArray(feed) || !feed.length) return {};
+  const side = {}; m.P.forEach(r => side[r[0]] = r[1]);
+  const W = m.win, L = W === "A" ? "B" : "A", pts = { A: 0, B: 0 }, deaths = {}, out = { A: new Set(), B: new Set() };
+  let worst = 0, clutch = null;
+  feed.slice().sort((a, b) => a[0] - b[0]).forEach(e => {
+    const v = e[2], vs = side[v], ks = side[e[1]]; if (!vs) return;
+    pts[vs === "A" ? "B" : "A"]++;   // a death is a point for the other side
+    deaths[v] = (deaths[v] || 0) + 1; if (e[6] === 1 || deaths[v] >= 3) out[vs].add(v);
+    worst = Math.max(worst, pts[L] - pts[W]);
+    const aliveW = m.P.filter(r => r[1] === W && !out[W].has(r[0])), aliveL = 4 - out[L].size;
+    if (!clutch && aliveW.length === 1 && aliveL >= 2) clutch = { n: aliveW[0][0], vs: aliveL, t: e[0] };
+  });
+  return { back: worst >= 4 ? worst : 0, clutch };   // 4+ down: about 4 % of pracs
+}
+
 function embed(m, AL, feed) {
   const nameOf = n => AL[String(n).toLowerCase()] || n;
   const side = s => m.P.filter(r => r[1] === s);
@@ -76,6 +93,10 @@ function embed(m, AL, feed) {
   else if (pct >= 47 && pct <= 53) head = `🪙 Coin flip → **Team ${m.win} won ${wl}**`;
   else if (pct > 53) head = `✅ Favourite **Team ${m.win}** (${pct}%) won ${wl}`;
   else head = `😱 **Upset!** Team ${m.win} had a ${pct}% chance and won ${wl}`;
+  // pilots who left early: played a minute+ less than the game and were not knocked out
+  const dur = (s => { const [a, b] = String(s || "0:0").split(":").map(Number); return a * 60 + b; });
+  const left = m.P.filter(r => dur(m.dur) && dur(r[13]) < dur(m.dur) - 60 && (+r[3] || 0) < 3);
+  const st = story(m, feed || m.feed);
   const mvp = W.slice().sort((x, y) => mvpScore(y) - mvpScore(x) || (+y[15] || 0) - (+x[15] || 0))[0];
   const row = L => L.map(r => `${link(r[0], nameOf(r[0]))} ${r[2]}/${r[3]}/${r[4]}${r[15] != null ? ` (${+r[15] >= 0 ? "+" : ""}${r[15]})` : ""}`).join(" · ");
   const lines = [head, "", `**Team A**${m.win === "A" ? " 🏆" : ""}: ${row(A)}`, `**Team B**${m.win === "B" ? " 🏆" : ""}: ${row(B)}`];
@@ -97,6 +118,9 @@ function embed(m, AL, feed) {
       `${tk ? ` (teamkill by ${md(fo[1])}${hero ? `, ${md(hero)} did the most damage` : ""})` : ""}${dmg ? ` · ${dmg} dmg` : ""}${help ? ` · assist ${help}` : ""}` +
       ` · [🎬 watch from ${clock(at)}](${url})${hero ? ` · pick **${md(hero)}** in the player menu` : ""}`);
   } else lines.push("", `[🎬 Replay](${REPLAY(m.id, m.replayId)})`);
+  if (st.back) lines.push("", `🔄 **Comeback:** Team ${m.win} was down by **${st.back}** and still won.`);
+  if (st.clutch) lines.push(`🦸 **Clutch 1v${st.clutch.vs}:** ${link(st.clutch.n, nameOf(st.clutch.n))} was the last pilot standing for Team ${m.win} at ${clock(st.clutch.t)} and won it.`);
+  if (left.length) lines.push("", `🚪 **Left early:** ${left.map(r => `${md(r[0])} (played ${r[13]} of ${m.dur})`).join(", ")} · stats count as played`);
   if (mvp) lines.push("", `⭐ **MVP:** ${link(mvp[0], nameOf(mvp[0]))} ${mvp[2]}/${mvp[3]}/${mvp[4]} (${mvp[2]} kill${+mvp[2] === 1 ? "" : "s"}, ${mvp[3]} death${+mvp[3] === 1 ? "" : "s"}, ${mvp[4]} assist${+mvp[4] === 1 ? "" : "s"}${+mvp[16] ? `, ${mvp[16]} solo` : ""})`);
   return { title: `Result · ${m.dur || ""}`.trim(), url: SITE + "#prac", description: lines.join("\n").slice(0, 3500), color: pct != null && pct < 47 ? 0xff5a5a : 0x3ad17a, footer: { text: "K/D/A (rating ±) · Rep forced repels · Dmg dealt/taken k · Eff efficiency · Xch dmg exchange · Leth lethal k · W.R/K wasted repels/rockets · playbook.ssrl.gg" } };
 }
@@ -121,5 +145,5 @@ function main() {
     .then(r => { if (!r.ok) throw new Error("Discord answered " + r.status); save(); log("posted", embeds.length); })
     .catch(e => { console.error("result: post failed, will retry:", e.message); process.exitCode = 1; });
 }
-module.exports = { embed, mvpScore };
+module.exports = { embed, mvpScore, story };
 if (require.main === module) Promise.resolve().then(main).catch(e => { console.error("result failed:", e.message); process.exitCode = 1; });

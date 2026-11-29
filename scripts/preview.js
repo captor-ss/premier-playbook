@@ -28,6 +28,7 @@ const RESULT_S = 30;          // seconds between looks for finished games (resul
 const RESULT_TRIES = 30;
 const WELCOME_S = 60;         // seconds between looks for new server members
 const ALERT_S = 60, ALERT_AT = 12, ALERT_RESET = 8, ALERT_COOL_H = 3, ALERT_QUIET_MIN = 20;  // online count alert
+const HQ_AVG = 350, HQ_COOL_MIN = 30, BUSY_COOL_MIN = 60, LIVE_MAX_MIN = 20;   // #prac-alerts: high-level prac, 2+ pracs at once
 const SESSION_GAP = 30, SESSION_MIN = 4;   // minutes without a game that end a session; games for a wrap-up      // looks before giving up on a game whose stats are not ready
 const DATA_MIN = 5;           // minutes between prac.json refreshes
 const QUEUES = /4v4/i;        // only queues whose name matches get a preview
@@ -189,7 +190,7 @@ async function checkResults(force) {
   ids.filter(n => n > R.last).forEach(n => { if (!R.wait[n]) R.wait[n] = 0; });
   for (const id of Object.keys(R.wait).map(Number).sort((a, b) => a - b)) {
     let res; try { res = X.toGame(await X.get("/matches/svs-4v4-" + id)); } catch (e) { res = /^404 /.test(e.message) ? { skip: true } : { pending: true }; }
-    if (res.g && res.g.P.length === 8) { const g = { ...res.g, id }, e = X.embed(g, ALIASES || {}, res.feed); R.games.push(g); e.description += series(g); await post(e); log("posted result:", id, res.g.score.join("-")); delete R.wait[id]; }
+    if (res.g && res.g.P.length === 8) { const g = { ...res.g, id }, e = X.embed(g, ALIASES || {}, res.feed); R.games.push(g); LIVE.list.shift(); e.description += series(g); await post(e); log("posted result:", id, res.g.score.join("-")); delete R.wait[id]; }
     else if (res.skip || res.g || ++R.wait[id] > RESULT_TRIES) delete R.wait[id];
     R.last = Math.max(R.last, id);
   }
@@ -248,6 +249,49 @@ async function checkAlert() {
   catch (e) { log("alert post:", e.message); }
 }
 
+/* ---------- #prac-alerts: high-level prac starting, two or more pracs running at once ---------- */
+const LIVE = { list: [], hq: 0, busy: 0, title: 0, streak: {} };
+const STREAK_ALERT = 5, TITLE_COOL_MIN = 60;
+async function liveAlerts(mt, I) {
+  if (!ALERT) return;
+  const now = Date.now();
+  LIVE.list = LIVE.list.filter(t => now - t < LIVE_MAX_MIN * 6e4); LIVE.list.push(now);
+  const r = n => { const o = I.pl[I.key(n)]; return o && o.rating != null ? o.rating : null; };
+  const all = [...mt.A, ...mt.B], R8 = all.map(r), known = R8.filter(v => v != null);
+  const avg = known.length === all.length ? Math.round(known.reduce((a, b) => a + b, 0) / known.length) : null;
+  const ra = mt.A.map(r), rb = mt.B.map(r), av = L => L.reduce((a, b) => a + b, 0) / L.length;
+  const pa = ra.every(v => v != null) && rb.every(v => v != null) ? Math.round(100 / (1 + Math.pow(10, -(av(ra) - av(rb)) / SCALE))) : null;
+  const team = L => L.map(n => link(n) + (r(n) != null ? " " + r(n) : "")).join(" · ");
+  if (avg != null && avg >= HQ_AVG && now - LIVE.hq > HQ_COOL_MIN * 6e4) {
+    LIVE.hq = now;
+    const top = all.filter(n => (r(n) || 0) >= 400).length;
+    await post({ title: `⭐ High-level prac starting · average rating ${avg}`, url: SITE + "#hub", color: 0xffd400, footer: { text: "playbook.ssrl.gg · spectate it in the zone" },
+      description: `**Team A:** ${team(mt.A)}\n**Team B:** ${team(mt.B)}\n\n${pa != null ? `Win chance **${pa}% – ${100 - pa}%**` : ""}${top ? ` · ${top} Grandmaster+ pilot${top === 1 ? "" : "s"}` : ""}\n👀 Worth spectating: log in and watch live.` }, ALERT);
+    log("alert: high-level prac", avg);
+  }
+  // title match: ladder #1 and #2 on opposite sides
+  const rk = n => { const o = I.pl[I.key(n)]; return o && o.rank ? +o.rank : null; };
+  const one = all.find(n => rk(n) === 1), two = all.find(n => rk(n) === 2);
+  if (one && two && mt.A.includes(one) !== mt.A.includes(two) && now - LIVE.title > TITLE_COOL_MIN * 6e4) {
+    LIVE.title = now;
+    await post({ title: "👑 Title match: #1 vs #2", url: SITE + "#hub", color: 0xffd400, footer: { text: "playbook.ssrl.gg · spectate it in the zone" },
+      description: `${link(one)} (#1, ${r(one)}) and ${link(two)} (#2, ${r(two)}) are on opposite teams.\n\n**Team A:** ${team(mt.A)}\n**Team B:** ${team(mt.B)}${pa != null ? `\n\nWin chance **${pa}% – ${100 - pa}%**` : ""}` }, ALERT);
+    log("alert: title match");
+  }
+  // streak on the line: a pilot on STREAK_ALERT+ straight wins (once per streak)
+  for (const n of all) { const o = I.pl[I.key(n)], st = o ? o.streak : 0, k = I.key(n);
+    if (st >= STREAK_ALERT && LIVE.streak[k] !== st) { LIVE.streak[k] = st;
+      await post({ title: `🔥 Streak on the line: ${n} (${st} wins in a row)`, url: SITE + "#player/" + encodeURIComponent(o.n || n), color: 0xff7a1a, footer: { text: "playbook.ssrl.gg" },
+        description: `${link(n)} has won **${st} pracs in a row**. Can ${mt.A.includes(n) ? "Team B" : "Team A"} stop it?\n\n**Team A:** ${team(mt.A)}\n**Team B:** ${team(mt.B)}` }, ALERT);
+      log("alert: streak", n, st); } }
+  if (LIVE.list.length >= 2 && now - LIVE.busy > BUSY_COOL_MIN * 6e4) {
+    LIVE.busy = now;
+    await post({ title: `🔥 ${LIVE.list.length} pracs running at once`, url: SITE + "#prac", color: 0xff7a1a, footer: { text: "playbook.ssrl.gg" },
+      description: `The zone is busy: **${LIVE.list.length} Standard Fours games** on right now, so the queue moves fast.\nJump in and you will be in the next one. Results and previews: #prac-preview` }, ALERT);
+    log("alert: busy", LIVE.list.length);
+  }
+}
+
 async function loop(minutes) {
   if (!TOKEN || !CHANNEL || !HOOK) { log("missing secrets:", [!TOKEN && "DISCORD_BOT_TOKEN", !CHANNEL && "DISCOBOT_CHANNEL_ID", !HOOK && "PREVIEW_WEBHOOK"].filter(Boolean).join(", "), "- nothing to do"); return; }
   const end = Date.now() + minutes * 6e4;
@@ -274,7 +318,8 @@ async function loop(minutes) {
           if (!QUEUES.test(mt.queue)) continue;
           AL.lastStart = Date.now();
           try { await checkResults(true); } catch (e) {}   // the last game's result goes out before the next preview
-          await post(build(mt, I)); sent++; log("posted preview:", mt.A.join(", "), "vs", mt.B.join(", "));
+          await post(build(mt, I)); sent++;
+          try { await liveAlerts(mt, I); } catch (e) { log("live alert:", e.message); } log("posted preview:", mt.A.join(", "), "vs", mt.B.join(", "));
         }
       }
       if (empty > 20 && !sent && empty === seen) { log("messages arrive without text: turn on Message Content Intent for the bot"); empty = 0; seen = 0; }

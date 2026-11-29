@@ -97,6 +97,7 @@ function main() {
   const add = (k, pr, t) => ev.push({ k, pr, t });
 
   const FEED = P.pracFeed || {};
+  let STORY = null; try { STORY = require("./result.js").story; } catch (e) {}
   M.forEach(m => {
     const go = isNew(m) && fresh(m);
     // multi-kills from the kill feed: 3 kills within 10 s, 4 within 20 s
@@ -110,6 +111,9 @@ function main() {
         else if (within(3, 10)) { const i = T.findIndex((t, j) => j + 2 < T.length && T[j + 2] - t <= 10); add(k, 6, `⚡ ${who} got a **triple kill**: 3 kills in ${Math.round(T[i + 2] - T[i])} seconds (at ${at(T[i])}).`); }
       });
     }
+    // clutch 1vN: last pilot standing for the winners, against 2+ (story() from result.js)
+    if (go && STORY && Array.isArray(FEED[String(m.id)])) { const c = STORY(m, FEED[String(m.id)]).clutch;
+      if (c) add(key(c.n), 6.5, `🦸 **Clutch 1v${c.vs}:** ${link(nameOf(c.n))} was the last one standing and won the prac.`); }
     const sc = Array.isArray(m.score) ? m.score : null, hi = sc ? Math.max(...sc) : 0, lo = sc ? Math.min(...sc) : 0;
     m.P.forEach(r => {
       const k = key(r[0]); disp[k] = nameOf(r[0]);
