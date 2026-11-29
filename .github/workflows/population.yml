@@ -14,7 +14,7 @@ on:
         default: "64"
   push:
     branches: [main]
-    paths: [".github/workflows/population.yml", "scripts/prac_sync.js", "scripts/export_build.js", "scripts/highlights.js", "scripts/leaderboard.js"]
+    paths: [".github/workflows/population.yml", "scripts/prac_sync.js", "scripts/export_build.js", "scripts/highlights.js", "scripts/leaderboard.js", "scripts/result.js"]
 concurrency:
   group: zone-prac
   cancel-in-progress: false
@@ -36,6 +36,7 @@ jobs:
           TICKS: ${{ github.event.inputs.ticks || '64' }}
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
           LEADERBOARD_WEBHOOK: ${{ secrets.LEADERBOARD_WEBHOOK }}
+          PREVIEW_WEBHOOK: ${{ secrets.PREVIEW_WEBHOOK }}
         run: |
           git config user.name "Claude"
           git config user.email "noreply@anthropic.com"
@@ -45,6 +46,8 @@ jobs:
             timeout 180 node scripts/prac_sync.js || true
             # Discord highlights: new streaks, flawless pracs, new tiers and ladder changes (state in highlights_state.json)
             timeout 60 node scripts/highlights.js || true
+            # Result of each new prac to #prac-preview: chance vs result and MVP (state in result_state.json)
+            timeout 60 node scripts/result.js || true
             # Daily prac ladder post to #leaderboard after 09 UTC (state in leaderboard_state.json)
             timeout 60 node scripts/leaderboard.js || true
             msg=""
@@ -54,10 +57,10 @@ jobs:
               timeout 240 node scripts/export_build.js || true
               if [ -z "$msg" ] && [ -n "$(git status --porcelain data.json)" ]; then msg="Export update"; fi
             fi
-            if [ -z "$msg" ] && [ -n "$(git status --porcelain highlights_state.json leaderboard_state.json)" ]; then msg="Discord state"; fi
+            if [ -z "$msg" ] && [ -n "$(git status --porcelain highlights_state.json leaderboard_state.json result_state.json)" ]; then msg="Discord state"; fi
             if [ -z "$msg" ] && [ $((c % 3)) -eq 0 ]; then msg="Population samples"; fi
             if [ -n "$msg" ]; then
-              for f in pop prac.json data.json highlights_state.json leaderboard_state.json; do [ -e "$f" ] && git add "$f"; done
+              for f in pop prac.json data.json highlights_state.json leaderboard_state.json result_state.json; do [ -e "$f" ] && git add "$f"; done
               if ! git diff --cached --quiet; then
                 git commit -q -m "$msg"
                 ok=""
@@ -72,11 +75,11 @@ jobs:
                   # is never lost (a lost state means the same post goes out twice).
                   echo "push conflict: rebuilding on top of origin/main"
                   rm -rf /tmp/keep && mkdir -p /tmp/keep && cp -r pop /tmp/keep/
-                  for f in prac.json highlights_state.json leaderboard_state.json; do [ -e "$f" ] && cp "$f" /tmp/keep/; done
+                  for f in prac.json highlights_state.json leaderboard_state.json result_state.json; do [ -e "$f" ] && cp "$f" /tmp/keep/; done
                   timeout 90 git fetch -q origin main && git reset -q --hard origin/main
-                  cp -r /tmp/keep/pop . && for f in prac.json highlights_state.json leaderboard_state.json; do [ -e "/tmp/keep/$f" ] && cp "/tmp/keep/$f" .; done
+                  cp -r /tmp/keep/pop . && for f in prac.json highlights_state.json leaderboard_state.json result_state.json; do [ -e "/tmp/keep/$f" ] && cp "/tmp/keep/$f" .; done
                   timeout 240 node scripts/export_build.js || true
-                  for f in pop prac.json data.json highlights_state.json leaderboard_state.json; do [ -e "$f" ] && git add "$f"; done
+                  for f in pop prac.json data.json highlights_state.json leaderboard_state.json result_state.json; do [ -e "$f" ] && git add "$f"; done
                   git diff --cached --quiet || git commit -q -m "$msg (rebased)"
                   timeout 90 git push -q origin HEAD:main || echo "push still failing, next round retries"
                 fi
