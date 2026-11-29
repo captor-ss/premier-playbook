@@ -38,6 +38,8 @@ jobs:
           LEADERBOARD_WEBHOOK: ${{ secrets.LEADERBOARD_WEBHOOK }}
           REVIVAL_WEBHOOK: ${{ secrets.REVIVAL_WEBHOOK }}
           WELCOME_WEBHOOK: ${{ secrets.WELCOME_WEBHOOK }}
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          GUILD_ID: ${{ secrets.GUILD_ID }}
           PLAYBOOK_WEBHOOK: ${{ secrets.PLAYBOOK_WEBHOOK }}
           EVENTS_WEBHOOK: ${{ secrets.EVENTS_WEBHOOK }}
         run: |
