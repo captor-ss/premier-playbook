@@ -40,7 +40,7 @@ function embed(m, AL) {
   const mvp = W.slice().sort((x, y) => mvpScore(y) - mvpScore(x) || (+y[15] || 0) - (+x[15] || 0))[0];
   const row = L => L.map(r => `${link(nameOf(r[0]))} ${r[2]}/${r[3]}/${r[4]}${r[15] != null ? ` (${+r[15] >= 0 ? "+" : ""}${r[15]})` : ""}`).join(" · ");
   const lines = [head, "", `**Team A**${m.win === "A" ? " 🏆" : ""}: ${row(A)}`, `**Team B**${m.win === "B" ? " 🏆" : ""}: ${row(B)}`];
-  if (mvp) lines.push("", `⭐ **MVP:** ${link(nameOf(mvp[0]))} ${mvp[2]} kills, ${mvp[4]} assists, ${mvp[3]} death${+mvp[3] === 1 ? "" : "s"}${+mvp[16] ? `, ${mvp[16]} solo` : ""}`);
+  if (mvp) lines.push("", `⭐ **MVP:** ${link(nameOf(mvp[0]))} ${mvp[2]} kills, ${mvp[4]} assist${+mvp[4] === 1 ? "" : "s"}, ${mvp[3]} death${+mvp[3] === 1 ? "" : "s"}${+mvp[16] ? `, ${mvp[16]} solo` : ""}`);
   return { title: `Result · ${m.dur || ""}`.trim(), url: SITE + "#prac", description: lines.join("\n").slice(0, 3500), color: pct != null && pct < 47 ? 0xff5a5a : 0x3ad17a, footer: { text: "K/D/A (rating ±) · playbook.ssrl.gg" } };
 }
 
@@ -64,5 +64,5 @@ function main() {
     .then(r => { if (!r.ok) throw new Error("Discord answered " + r.status); save(); log("posted", embeds.length); })
     .catch(e => { console.error("result: post failed, will retry:", e.message); process.exitCode = 1; });
 }
-module.exports = { embed };
+module.exports = { embed, mvpScore };
 if (require.main === module) Promise.resolve().then(main).catch(e => { console.error("result failed:", e.message); process.exitCode = 1; });

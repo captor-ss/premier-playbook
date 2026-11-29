@@ -23,7 +23,8 @@ const TOKEN = process.env.DISCORD_BOT_TOKEN || "", CHANNEL = process.env.DISCOBO
 
 const POLL_S = 20;            // seconds between looks at the channel
 const RESULT_S = 30;          // seconds between looks for finished games (result posts)
-const RESULT_TRIES = 30;      // looks before giving up on a game whose stats are not ready
+const RESULT_TRIES = 30;
+const SESSION_GAP = 30, SESSION_MIN = 4;   // minutes without a game that end a session; games for a wrap-up      // looks before giving up on a game whose stats are not ready
 const DATA_MIN = 5;           // minutes between prac.json refreshes
 const QUEUES = /4v4/i;        // only queues whose name matches get a preview
 const SCALE = 240;            // rating gap to win chance: fitted on 1,487 logged pracs (favourite won 55%)
@@ -143,7 +144,34 @@ function results() {
   try { SR = SR || { ...require("./prac_sync.js"), ...require("./result.js") }; } catch (e) { log("results off:", e.message); SR = false; }
   return SR;
 }
-const R = { last: null, wait: {}, at: 0 };
+const R = { last: null, wait: {}, at: 0, games: [] };
+const sideKey = (g, s) => g.P.filter(r => r[1] === s).map(r => String(r[0]).toLowerCase()).sort().join(",");
+// same eight pilots in the same two teams as the game(s) right before: a series
+function series(g) {
+  const a = sideKey(g, "A"), b = sideKey(g, "B"), k = [a, b].sort().join("|"), W = {};
+  for (let i = R.games.length - 1; i >= 0; i--) { const h = R.games[i]; if ([sideKey(h, "A"), sideKey(h, "B")].sort().join("|") !== k) break;
+    const w = h.win === "A" ? sideKey(h, "A") : sideKey(h, "B"); W[w] = (W[w] || 0) + 1; }
+  const n = Object.values(W).reduce((x, y) => x + y, 0); if (n < 2) return "";
+  const name = key => g.P.find(r => String(r[0]).toLowerCase() === key.split(",")[0]);
+  const wa = W[a] || 0, wb = W[b] || 0, lead = wa >= wb ? "A" : "B";
+  return `\n📊 **Series:** Team A ${wa}–${wb} Team B after ${n} games${wa === wb ? " · all square" : ` · Team ${lead} leads`}`;
+}
+async function wrapUp(X) {
+  const G = R.games; R.games = [];
+  if (G.length < SESSION_MIN) return;
+  const T = {}, nm = {}, mvp = {};
+  G.forEach(g => { g.P.forEach(r => { const k = String(r[0]).toLowerCase(); nm[k] = r[0]; const t = T[k] = T[k] || { g: 0, w: 0, d: 0, s: 0 }; t.g++; if (r[1] === g.win) t.w++; t.d += +r[15] || 0; t.s += X.mvpScore(r); });
+    const best = g.P.filter(r => r[1] === g.win).sort((x, y) => X.mvpScore(y) - X.mvpScore(x))[0]; if (best) { const k = String(best[0]).toLowerCase(); mvp[k] = (mvp[k] || 0) + 1; } });
+  const by = f => Object.keys(T).sort((a, b) => f(b) - f(a));
+  const star = by(k => (mvp[k] || 0) * 100 + T[k].s)[0], up = by(k => T[k].d)[0], down = by(k => -T[k].d)[0];
+  const lines = [`**${G.length} pracs**, ${Object.keys(T).length} pilots, ${new Date(Date.parse(G[0].at)).toISOString().slice(11, 16)}–${new Date(Date.parse(G[G.length - 1].at)).toISOString().slice(11, 16)} UTC`, "",
+    `⭐ **Star of the session:** ${link(nm[star])}${mvp[star] ? ` (MVP ${mvp[star]}×)` : ""}, ${T[star].w}–${T[star].g - T[star].w}`];
+  if (T[up].d > 0) lines.push(`📈 **Biggest gain:** ${link(nm[up])} +${T[up].d}`);
+  if (T[down].d < 0) lines.push(`📉 **Toughest night:** ${link(nm[down])} ${T[down].d}`);
+  const iron = by(k => T[k].g)[0]; lines.push(`🏃 **Most games:** ${link(nm[iron])} ${T[iron].g}`);
+  lines.push("", `Full box scores on the [Playbook](${SITE}#prac)`);
+  await post({ title: "Session wrap-up", description: lines.join("\n"), color: 0xffd400 }); log("posted wrap-up:", G.length, "games");
+}
 async function checkResults(force) {
   const X = results(); if (!X) return;
   if (!force && Date.now() - R.at < RESULT_S * 1000) return;
@@ -154,7 +182,7 @@ async function checkResults(force) {
   ids.filter(n => n > R.last).forEach(n => { if (!R.wait[n]) R.wait[n] = 0; });
   for (const id of Object.keys(R.wait).map(Number).sort((a, b) => a - b)) {
     let res; try { res = X.toGame(await X.get("/matches/svs-4v4-" + id)); } catch (e) { res = /^404 /.test(e.message) ? { skip: true } : { pending: true }; }
-    if (res.g && res.g.P.length === 8) { await post(X.embed({ ...res.g, id }, ALIASES || {})); log("posted result:", id, res.g.score.join("-")); delete R.wait[id]; }
+    if (res.g && res.g.P.length === 8) { const g = { ...res.g, id }, e = X.embed(g, ALIASES || {}); R.games.push(g); e.description += series(g); await post(e); log("posted result:", id, res.g.score.join("-")); delete R.wait[id]; }
     else if (res.skip || res.g || ++R.wait[id] > RESULT_TRIES) delete R.wait[id];
     R.last = Math.max(R.last, id);
   }
@@ -173,6 +201,7 @@ async function loop(minutes) {
     try {
       if (Date.now() - at > DATA_MIN * 6e4) { try { I = await loadData(); } catch (e) {} at = Date.now(); }
       try { await checkResults(false); } catch (e) { log("results:", e.message); }
+      try { const lg = R.games[R.games.length - 1]; if (lg && Date.now() - Date.parse(lg.at) > SESSION_GAP * 6e4 && !Object.keys(R.wait).length) await wrapUp(results()); } catch (e) { log("wrap-up:", e.message); }
       const L = await dget(`/channels/${CHANNEL}/messages?after=${last}&limit=100`); if (!L || !L.length) continue;
       L.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)); last = L[L.length - 1].id; seen += L.length;
       for (const m of L) {

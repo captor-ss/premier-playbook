@@ -95,8 +95,20 @@ function main() {
   const fresh = m => { const t = Date.parse(m.at || (m.date + "T12:00:00Z")); return isFinite(t) && NOW - t <= MAX_AGE_H * 36e5; };
   const add = (k, pr, t) => ev.push({ k, pr, t });
 
+  const FEED = P.pracFeed || {};
   M.forEach(m => {
     const go = isNew(m) && fresh(m);
+    // multi-kills from the kill feed: 3 kills within 10 s, 4 within 20 s
+    if (go && Array.isArray(FEED[String(m.id)])) {
+      const by = {}; FEED[String(m.id)].forEach(e => { const t = +e[0]; if (isFinite(t) && e[1]) (by[e[1]] = by[e[1]] || []).push(t); });
+      Object.entries(by).forEach(([n, T]) => { T.sort((a, b) => a - b);
+        const within = (c, s) => T.some((t, i) => i + c - 1 < T.length && T[i + c - 1] - t <= s);
+        const at = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+        const k = key(n), who = link(nameOf(n));
+        if (within(4, 20)) { const i = T.findIndex((t, j) => j + 3 < T.length && T[j + 3] - t <= 20); add(k, 7, `☠️ ${who} got a **quad kill**: 4 kills in ${Math.round(T[i + 3] - T[i])} seconds (at ${at(T[i])}).`); }
+        else if (within(3, 10)) { const i = T.findIndex((t, j) => j + 2 < T.length && T[j + 2] - t <= 10); add(k, 6, `⚡ ${who} got a **triple kill**: 3 kills in ${Math.round(T[i + 2] - T[i])} seconds (at ${at(T[i])}).`); }
+      });
+    }
     const sc = Array.isArray(m.score) ? m.score : null, hi = sc ? Math.max(...sc) : 0, lo = sc ? Math.min(...sc) : 0;
     m.P.forEach(r => {
       const k = key(r[0]); disp[k] = nameOf(r[0]);
