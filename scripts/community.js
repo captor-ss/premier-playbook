@@ -46,12 +46,33 @@ const day = t => new Date(t).toISOString().slice(0, 10);
 const hki = (t, o) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Helsinki", ...o }).format(new Date(t));
 const weekKey = t => { const d = new Date(t); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return day(d); };
 
-async function send(where, embed) {
-  const H = HOOKS[where];
-  log(`[${where}]`, embed.title); String(embed.description || "").split("\n").forEach(l => log("   ", l));
+// Discord members by name, to ping a pilot whose server name matches a pilot name (needs DISCORD_BOT_TOKEN,
+// GUILD_ID and the bot's Server Members Intent). Without them, posts go out without a ping.
+const TOKEN = process.env.DISCORD_BOT_TOKEN || "", GUILD = process.env.GUILD_ID || "";
+const sq = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+let MEMBERS = null;
+async function members() {
+  if (MEMBERS) return MEMBERS; MEMBERS = {};
+  if (!TOKEN || !GUILD) return MEMBERS;
+  try {
+    let after = "0";
+    for (let i = 0; i < 20; i++) {
+      const r = await fetch(`https://discord.com/api/v10/guilds/${GUILD}/members?limit=1000&after=${after}`, { headers: { Authorization: "Bot " + TOKEN }, signal: AbortSignal.timeout(20000) });
+      if (!r.ok) { log("members:", r.status); break; }
+      const L = await r.json(); if (!L.length) break;
+      L.forEach(m => { if (!m.user || m.user.bot) return; [m.nick, m.user.global_name, m.user.username].forEach(n => { const k = sq(n); if (k && !MEMBERS[k]) MEMBERS[k] = m.user.id; }); });
+      after = L[L.length - 1].user.id; if (L.length < 1000) break;
+    }
+  } catch (e) { log("members:", e.message); }
+  return MEMBERS;
+}
+
+async function send(where, embed, ping) {
+  const H = HOOKS[where], ids = [...new Set(ping || [])].slice(0, 10);
+  log(`[${where}]`, embed.title, ids.length ? `(ping ${ids.length})` : ""); String(embed.description || "").split("\n").forEach(l => log("   ", l));
   if (!H || DRY) { log(`   (${H ? "dry run" : "no webhook for " + where}: logged only)`); return !DRY; }
   const r = await fetch(H, { method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(20000),
-    body: JSON.stringify({ username: "Playbook", allowed_mentions: { parse: [] }, embeds: [{ color: 0xffd400, footer: { text: "playbook.ssrl.gg" }, ...embed }] }) });
+    body: JSON.stringify({ username: "Playbook", allowed_mentions: { parse: [], users: ids }, ...(ids.length ? { content: ids.map(i => `<@${i}>`).join(" ") } : {}), embeds: [{ color: 0xffd400, footer: { text: "playbook.ssrl.gg" }, ...embed }] }) });
   if (!r.ok) throw new Error(where + ": Discord answered " + r.status);
   return true;
 }
@@ -74,12 +95,15 @@ async function main() {
     const last = {}, games = {}, back = [];
     M.forEach(m => { const t = Date.parse(m.at); m.P.forEach(r => { const k = key(r[0]);
       if (+m.id > S.lastId && last[k] != null && t - last[k] >= BACK_DAYS * 864e5 && (!S.back[k] || NOW - S.back[k] > 7 * 864e5) && NOW - t < 36e5 * 6)
-        back.push({ k, n: nameOf(r[0]), d: Math.round((t - last[k]) / 864e5), g: games[k] || 0, won: r[1] === m.win, kda: `${r[2]}/${r[3]}/${r[4]}` });
+        back.push({ k, n: nameOf(r[0]), raw: r[0], d: Math.round((t - last[k]) / 864e5), g: games[k] || 0, won: r[1] === m.win, kda: `${r[2]}/${r[3]}/${r[4]}` });
       last[k] = t; games[k] = (games[k] || 0) + 1; }); });
     const top = M.length ? +M[M.length - 1].id : S.lastId;
     if (!first && back.length) {
-      const L = back.slice(0, 8).map(b => `👋 ${link(b.n)} is back after **${b.d} days**: first prac ${b.won ? "a win" : "played"} (${b.kda}).${rating[b.k] ? ` Rating ${rating[b.k].r}${rating[b.k].rank ? `, #${rating[b.k].rank}` : ""}.` : ""}`);
-      if (await send("arrivals", { title: "Welcome back", url: SITE + "#hub", description: L.join("\n") + `\n\nSee where you stand now on the [ladder](${SITE}#hub).` }))
+      const L = back.slice(0, 8).map(b => `👋 ${b.raw && b.raw !== b.n ? `[**${md(b.raw)}**](${SITE}#player/${encodeURIComponent(b.n)})` : link(b.n)} is back after **${b.d} days**: first prac ${b.won ? "a win" : "played"} (${b.kda}).${rating[b.k] ? ` Rating ${rating[b.k].r}${rating[b.k].rank ? `, #${rating[b.k].rank}` : ""}.` : ""}`);
+      // ping the pilot if one of their pilot names (main name or an alias) matches a server member
+      const MB = await members(), names = k => [k, ...Object.entries(AL).filter(([a, v]) => v.toLowerCase() === k).map(([a]) => a)];
+      const ping = back.slice(0, 8).map(b => [b.raw, b.n, ...names(b.k)].map(n => MB[sq(n)]).find(Boolean)).filter(Boolean);   // the name they just played with first
+      if (await send("arrivals", { title: "Welcome back", url: SITE + "#hub", description: L.join("\n") + `\n\nSee where you stand now on the [ladder](${SITE}#hub).` }, ping))
         back.forEach(b => S.back[b.k] = NOW);
     }
     if (top !== S.lastId) { S.lastId = top; dirty = true; }
