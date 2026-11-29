@@ -32,4 +32,8 @@ jobs:
           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
           DISCOBOT_CHANNEL_ID: ${{ secrets.DISCOBOT_CHANNEL_ID }}
           PREVIEW_WEBHOOK: ${{ secrets.PREVIEW_WEBHOOK }}
+          GUILD_ID: ${{ secrets.GUILD_ID }}
+          WELCOME_WEBHOOK: ${{ secrets.WELCOME_WEBHOOK }}
+          ALERT_WEBHOOK: ${{ secrets.ALERT_WEBHOOK }}
+          ALERT_ROLE_ID: ${{ secrets.ALERT_ROLE_ID }}
         run: node scripts/preview.js --loop 335
