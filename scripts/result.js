@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+/* Prac results for Discord (#prac-preview): the follow-up to each preview.
+   For every new Standard Fours prac in prac.json it posts the score, the pre-game win chance against
+   the result (favourite won or upset) and the MVP of the winning side. Runs in population.yml right
+   after prac_sync.js. State: result_state.json (last posted prac id).
+
+   Win chance: same model as preview.js, 1/(1+10^(-(ra-rb)/240)) on the sides' average rating before
+   the game (rating after the game minus its change).
+   MVP: best kills + 0.7 × assists − 0.4 × deaths + 0.3 × solo kills on the winning side.
+
+   Env:  PREVIEW_WEBHOOK  webhook of #prac-preview. Without it the post is only logged.
+         DRY=1            log only, state not saved
+   No dependencies: Node 18+. */
+const fs = require("fs"), path = require("path");
+const ROOT = path.resolve(__dirname, "..");
+const PRAC = path.join(ROOT, "prac.json"), DATA = path.join(ROOT, "data.json"), STATE = path.join(ROOT, "result_state.json");
+const SITE = "https://playbook.ssrl.gg/";
+const HOOK = process.env.PREVIEW_WEBHOOK || "", DRY = process.env.DRY === "1";
+const SCALE = 240, MAX_AGE_H = 3, MAX_POST = 6;
+const log = (...a) => console.log(new Date().toISOString().slice(11, 19), "result:", ...a);
+const md = s => String(s).replace(/([\\*_~`|>\[\]()])/g, "\\$1");
+const link = n => `[**${md(n)}**](${SITE}#player/${encodeURIComponent(n)})`;
+const mvpScore = r => (+r[2] || 0) + 0.7 * (+r[4] || 0) - 0.4 * (+r[3] || 0) + 0.3 * (+r[16] || 0);
+
+function embed(m, AL) {
+  const nameOf = n => AL[String(n).toLowerCase()] || n;
+  const side = s => m.P.filter(r => r[1] === s);
+  const pre = r => r[14] != null ? (+r[14]) - (+r[15] || 0) : null;
+  const avg = L => { const v = L.map(pre).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const A = side("A"), B = side("B"), ra = avg(A), rb = avg(B);
+  const pa = ra != null && rb != null ? 1 / (1 + Math.pow(10, -(ra - rb) / SCALE)) : null;
+  const W = m.win === "A" ? A : B, pw = pa == null ? null : m.win === "A" ? pa : 1 - pa, pct = pw == null ? null : Math.round(pw * 100);
+  const sc = m.score || [], wl = m.win === "A" ? `${sc[0]}–${sc[1]}` : `${sc[1]}–${sc[0]}`;
+  let head;
+  if (pct == null) head = `**Team ${m.win} won ${wl}**`;
+  else if (pct >= 47 && pct <= 53) head = `🪙 Coin flip → **Team ${m.win} won ${wl}**`;
+  else if (pct > 53) head = `✅ Favourite **Team ${m.win}** (${pct}%) won ${wl}`;
+  else head = `😱 **Upset!** Team ${m.win} had a ${pct}% chance and won ${wl}`;
+  const mvp = W.slice().sort((x, y) => mvpScore(y) - mvpScore(x) || (+y[15] || 0) - (+x[15] || 0))[0];
+  const row = L => L.map(r => `${link(nameOf(r[0]))} ${r[2]}/${r[3]}/${r[4]}${r[15] != null ? ` (${+r[15] >= 0 ? "+" : ""}${r[15]})` : ""}`).join(" · ");
+  const lines = [head, "", `**Team A**${m.win === "A" ? " 🏆" : ""}: ${row(A)}`, `**Team B**${m.win === "B" ? " 🏆" : ""}: ${row(B)}`];
+  if (mvp) lines.push("", `⭐ **MVP:** ${link(nameOf(mvp[0]))} ${mvp[2]} kills, ${mvp[4]} assists, ${mvp[3]} death${+mvp[3] === 1 ? "" : "s"}${+mvp[16] ? `, ${mvp[16]} solo` : ""}`);
+  return { title: `Result · ${m.dur || ""}`.trim(), url: SITE + "#prac", description: lines.join("\n").slice(0, 3500), color: pct != null && pct < 47 ? 0xff5a5a : 0x3ad17a, footer: { text: "K/D/A (rating ±) · playbook.ssrl.gg" } };
+}
+
+function main() {
+  if (!fs.existsSync(PRAC)) return log("no prac.json");
+  const P = JSON.parse(fs.readFileSync(PRAC, "utf8"));
+  let AL = {}; try { Object.entries(JSON.parse(fs.readFileSync(DATA, "utf8")).aliases || {}).forEach(([k, v]) => AL[k.toLowerCase()] = v); } catch (e) {}
+  const M = (P.pracMatches || []).filter(m => m && Array.isArray(m.P) && m.P.length === 8 && m.win).sort((a, b) => +a.id - +b.id);
+  if (!M.length) return;
+  let S = null; try { S = JSON.parse(fs.readFileSync(STATE, "utf8")); } catch (e) {}
+  const top = +M[M.length - 1].id;
+  if (!S) { S = { lastId: top }; if (!DRY) fs.writeFileSync(STATE, JSON.stringify(S)); return log("first run: starting after prac", top); }
+  const cut = new Date(Date.now() - MAX_AGE_H * 36e5).toISOString().slice(0, 16);
+  const fresh = M.filter(m => +m.id > S.lastId && (process.env.ALL === "1" || (m.at || "") >= cut)).slice(-MAX_POST);
+  const save = () => { S.lastId = Math.max(S.lastId, top); if (!DRY) fs.writeFileSync(STATE, JSON.stringify(S)); };
+  if (!fresh.length) return save();
+  const embeds = fresh.map(m => embed(m, AL));
+  embeds.forEach(e => { log("##", e.title); e.description.split("\n").forEach(l => log("  ", l)); });
+  if (!HOOK || DRY) { save(); return log(HOOK ? "dry run" : "no PREVIEW_WEBHOOK: logged only"); }
+  return fetch(HOOK, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "Playbook", allowed_mentions: { parse: [] }, embeds }), signal: AbortSignal.timeout(20000) })
+    .then(r => { if (!r.ok) throw new Error("Discord answered " + r.status); save(); log("posted", embeds.length); })
+    .catch(e => { console.error("result: post failed, will retry:", e.message); process.exitCode = 1; });
+}
+Promise.resolve().then(main).catch(e => { console.error("result failed:", e.message); process.exitCode = 1; });

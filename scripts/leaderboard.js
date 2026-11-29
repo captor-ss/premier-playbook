@@ -3,7 +3,7 @@
    Once a day, after POST_HOUR UTC, posts the prac ladder: the top 10 with their movement since the
    last post, the biggest rank hops inside the top 100, pilots reaching a new tier and new names on
    the ladder, who is hot and cold over 7 days, prac milestones and first top-10 entries. Mondays add
-   a weekly section (most pracs, best KDA, best win %, duo of the week, records); the first of the month
+   a weekly section (most pracs, best KDA, best win %, duo, rivalry, upset, ship meta, rookie watch, records); the first of the month
    adds the month (Challenger and Grandmaster list, everyone who climbed a tier). Ladder data comes from prac.json
    (pracAll, refreshed by prac_sync.js). Snapshots are kept in leaderboard_state.json.
 
@@ -28,7 +28,7 @@ const WEEK_DAY = 1;           // Monday: add the week's climbers
 const KEEP_DAYS = 9;
 const HOT = 3, HOT_GAMES = 5;      // hot/cold: rows each way, pracs in 7 days needed
 const MILES = [100, 250, 500, 1000, 1500, 2000, 3000, 5000];
-const WK_GAMES = 10, DUO_GAMES = 5;
+const WK_GAMES = 10, DUO_GAMES = 5, ROOKIE = 50;
 const DATA = path.join(ROOT, "data.json");
 const TIERS = [["Iron", 0], ["Bronze", 100], ["Silver", 150], ["Gold", 200], ["Platinum", 250], ["Diamond", 300], ["Master", 350], ["Grandmaster", 400], ["Challenger", 450]];
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), "leaderboard:", ...a);
@@ -106,7 +106,7 @@ function main() {
   L.slice(0, TOP).forEach(x => { const k = key(x.p); if (!e10.has(k)) { if (seenTop) mil.push(`🔟 ${link(x.p)} is in the top 10 for the first time (#${x.rank})`); e10.add(k); } });
   S.ever10 = [...e10];
   if (mil.length) out.push("", "**🎖️ Milestones**", ...mil.slice(0, 8));
-  const embeds = [{ title: `Prac ladder · ${today}`, url: SITE + "#hub", description: out.join("\n").slice(0, 3000), color: 0xffd400 }];
+  const embeds = [{ title: `Prac ladder · ${today}`, url: SITE + "#hub", description: out.join("\n").slice(0, 2600), color: 0xffd400 }];
 
   // Monday: the week in pracs
   if (dow === WEEK_DAY) {
@@ -130,7 +130,33 @@ function main() {
       const thisW = best(M.filter(m => m.at >= from && m.at <= nowIso), i), before = best(M.filter(m => m.at < from), i);
       if (thisW.v > 0 && before.v >= 0 && thisW.v > before.v) w.push(`📜 **New record:** ${link(thisW.n)} ${thisW.v} ${lab} in one prac (${thisW.d}; old ${before.v})`);
     });
-    if (w.length) embeds.push({ title: "Week in pracs", url: SITE + "#prac", description: w.join("\n").slice(0, 1800), color: 0x3ba7ff });
+    const WM = M.filter(m => m.at >= from && m.at <= nowIso);
+    // rivalry: the two pilots who met most often on opposite sides
+    const R = {};
+    WM.forEach(m => { const a = [...new Set(m.P.filter(r => r[1] === "A").map(r => nameOf(r[0])))], b = [...new Set(m.P.filter(r => r[1] === "B").map(r => nameOf(r[0])))];
+      a.forEach(x => b.forEach(y => { const [p, q] = [x, y].sort(), k = p + "|" + q, o = R[k] = R[k] || { p, q, g: 0, wp: 0 }; o.g++; if ((m.win === "A") === (p === x)) o.wp++; })); });
+    const riv = Object.values(R).sort((a, b) => b.g - a.g || Math.abs(a.wp * 2 - a.g) - Math.abs(b.wp * 2 - b.g))[0];
+    if (riv && riv.g >= DUO_GAMES) w.push(`⚔️ **Rivalry of the week:** ${link(riv.p)} vs ${link(riv.q)}, ${riv.g} times: ${riv.wp}–${riv.g - riv.wp}`);
+    // upset: the lowest pre-game win chance that still won
+    const pre = r => r[14] != null ? +r[14] - (+r[15] || 0) : null, av = L => { const v = L.map(pre).filter(x => x != null); return v.length === 4 ? v.reduce((a, b) => a + b, 0) / 4 : null; };
+    const ups = WM.map(m => { const ra = av(m.P.filter(r => r[1] === "A")), rb = av(m.P.filter(r => r[1] === "B")); if (ra == null || rb == null) return null;
+      const pa = 1 / (1 + Math.pow(10, -(ra - rb) / 240)); return { m, p: m.win === "A" ? pa : 1 - pa }; }).filter(Boolean).sort((a, b) => a.p - b.p)[0];
+    if (ups && ups.p < 0.4) { const sc = ups.m.score || [], wl = ups.m.win === "A" ? `${sc[0]}–${sc[1]}` : `${sc[1]}–${sc[0]}`;
+      w.push(`😱 **Upset of the week:** ${ups.m.P.filter(r => r[1] === ups.m.win).map(r => link(nameOf(r[0]))).join(", ")} won ${wl} with a ${Math.round(ups.p * 100)}% chance (${ups.m.date})`); }
+    // ship meta: each pilot's main ship in a game (most time in it), games and win %
+    const SH = {};
+    WM.forEach(m => { const len = (s => { const [a, b] = String(s || "0:0").split(":"); return +a * 60 + +b; })(m.dur) || 600;
+      m.P.forEach(r => { const segs = (m.S || {})[r[0]]; if (!segs || !segs.length) return; const T = {};
+        segs.forEach((g, i) => { T[g[1]] = (T[g[1]] || 0) + Math.max(0, (i + 1 < segs.length ? segs[i + 1][0] : len) - g[0]); });
+        const ship = Object.keys(T).sort((a, b) => T[b] - T[a])[0], o = SH[ship] = SH[ship] || { g: 0, w: 0 }; o.g++; if (r[1] === m.win) o.w++; }); });
+    const meta = Object.entries(SH).sort((a, b) => b[1].g - a[1].g), tot = meta.reduce((a, [, o]) => a + o.g, 0);
+    if (meta.length) w.push("🚀 **Ship meta:** " + meta.slice(0, 5).map(([n, o]) => `${n} ${Math.round(o.g / tot * 100)}% · ${Math.round(o.w / o.g * 100)}% wins`).join(" | "));
+    // rookie watch: pilots under ROOKIE pracs in total, most rating gained this week
+    const all = count(nowIso), RK = {};
+    WM.forEach(m => m.P.forEach(r => { const k = key(r[0]); if ((all[k] || 0) >= ROOKIE) return; const o = RK[k] = RK[k] || { n: nameOf(r[0]), g: 0, d: 0 }; o.g++; o.d += +r[15] || 0; }));
+    const rk = Object.values(RK).filter(o => o.g >= 3 && o.d > 0).sort((a, b) => b.d - a.d).slice(0, 3);
+    if (rk.length) w.push(`🌱 **Rookie watch** (under ${ROOKIE} pracs): ` + rk.map(o => `${link(o.n)} +${o.d} in ${o.g}`).join(" · "));
+    if (w.length) embeds.push({ title: "Week in pracs", url: SITE + "#prac", description: w.join("\n").slice(0, 2500), color: 0x3ba7ff });
   }
   // first post of a month: the month that ended
   if (S.month && S.month.ym !== ym) {
