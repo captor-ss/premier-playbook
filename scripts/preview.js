@@ -153,7 +153,10 @@ const sideKey = (g, s) => g.P.filter(r => r[1] === s).map(r => String(r[0]).toLo
 // same eight pilots in the same two teams as the game(s) right before: a series
 function series(g) {
   const a = sideKey(g, "A"), b = sideKey(g, "B"), k = [a, b].sort().join("|"), W = {};
-  for (let i = R.games.length - 1; i >= 0; i--) { const h = R.games[i]; if ([sideKey(h, "A"), sideKey(h, "B")].sort().join("|") !== k) break;
+  // two pracs can run at once: skip games of other pilots, stop when these pilots played in other teams
+  const mine = new Set(g.P.map(r => String(r[0]).toLowerCase()));
+  for (let i = R.games.length - 1; i >= 0; i--) { const h = R.games[i];
+    if ([sideKey(h, "A"), sideKey(h, "B")].sort().join("|") !== k) { if (h.P.some(r => mine.has(String(r[0]).toLowerCase()))) break; continue; }
     const w = h.win === "A" ? sideKey(h, "A") : sideKey(h, "B"); W[w] = (W[w] || 0) + 1; }
   const n = Object.values(W).reduce((x, y) => x + y, 0); if (n < 2) return "";
   const name = key => g.P.find(r => String(r[0]).toLowerCase() === key.split(",")[0]);
