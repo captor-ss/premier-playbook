@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /* Prac results for Discord (#prac-preview): the follow-up to each preview.
-   For every new Standard Fours prac in prac.json it posts the score, the pre-game win chance against
+   preview.js calls embed() itself within about 30 s of a game ending (that is the normal path).
+   Run on its own, for every new Standard Fours prac in prac.json it posts the score, the pre-game win chance against
    the result (favourite won or upset) and the MVP of the winning side. Runs in population.yml right
    after prac_sync.js. State: result_state.json (last posted prac id).
 
@@ -63,4 +64,5 @@ function main() {
     .then(r => { if (!r.ok) throw new Error("Discord answered " + r.status); save(); log("posted", embeds.length); })
     .catch(e => { console.error("result: post failed, will retry:", e.message); process.exitCode = 1; });
 }
-Promise.resolve().then(main).catch(e => { console.error("result failed:", e.message); process.exitCode = 1; });
+module.exports = { embed };
+if (require.main === module) Promise.resolve().then(main).catch(e => { console.error("result failed:", e.message); process.exitCode = 1; });

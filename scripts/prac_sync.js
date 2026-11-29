@@ -16,7 +16,7 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 async function get(path) {
   const r = await fetch(BASE + path + (path.includes("?") ? "&" : "?") + "t=" + Date.now(), {
-    headers: { "User-Agent": "premier-playbook-sync/1.0 (+https://subspacereclamation.netlify.app)" },
+    headers: { "User-Agent": "premier-playbook-sync/1.0 (+https://playbook.ssrl.gg)" },
     signal: AbortSignal.timeout(25000) });
   if (!r.ok) throw new Error(r.status + " " + path);
   return extract(await r.text());
@@ -161,7 +161,8 @@ async function syncLadder() {
   P.prac = prac; P.pracAllAt = new Date().toISOString().slice(0, 16) + "Z"; P.pracUpdated = hki(Date.now()); changed = true; log("ladder", all.length);
 }
 
-(async () => {
+module.exports = { get, toGame };   // preview.js uses these for instant results
+if (require.main === module) (async () => {
   await syncGames(); await backfillShips(); await syncLadder();
   if (changed) { P.u = Math.floor(Date.now() / 1000); fs.writeFileSync("prac.json", JSON.stringify(P)); log("saved", P.pracMatches.length, "games"); }
   else log("nothing new");

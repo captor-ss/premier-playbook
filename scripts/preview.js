@@ -22,6 +22,8 @@ const API = "https://discord.com/api/v10";
 const TOKEN = process.env.DISCORD_BOT_TOKEN || "", CHANNEL = process.env.DISCOBOT_CHANNEL_ID || "", HOOK = process.env.PREVIEW_WEBHOOK || "";
 
 const POLL_S = 20;            // seconds between looks at the channel
+const RESULT_S = 30;          // seconds between looks for finished games (result posts)
+const RESULT_TRIES = 30;      // looks before giving up on a game whose stats are not ready
 const DATA_MIN = 5;           // minutes between prac.json refreshes
 const QUEUES = /4v4/i;        // only queues whose name matches get a preview
 const SCALE = 240;            // rating gap to win chance: fitted on 1,487 logged pracs (favourite won 55%)
@@ -130,9 +132,32 @@ async function dget(p) {
 }
 const textOf = m => [m.content, ...(m.embeds || []).flatMap(e => [e.title, e.description, ...(e.fields || []).flatMap(f => [f.name, f.value])])].filter(Boolean).join("\n");
 async function post(embed) {
-  const body = { username: "Playbook", allowed_mentions: { parse: [] }, embeds: [{ ...embed, url: SITE + "#prac", color: 0x5b9bff, footer: { text: "playbook.ssrl.gg · win chance from prac ratings" } }] };
+  const body = { username: "Playbook", allowed_mentions: { parse: [] }, embeds: [{ url: SITE + "#prac", color: 0x5b9bff, footer: { text: "playbook.ssrl.gg · win chance from prac ratings" }, ...embed }] };
   const r = await fetch(HOOK, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
   if (!r.ok) throw new Error("webhook answered " + r.status);
+}
+
+/* ---------- results: read finished games straight from Subspace Reloaded ---------- */
+let SR = null;
+function results() {
+  try { SR = SR || { ...require("./prac_sync.js"), ...require("./result.js") }; } catch (e) { log("results off:", e.message); SR = false; }
+  return SR;
+}
+const R = { last: null, wait: {}, at: 0 };
+async function checkResults(force) {
+  const X = results(); if (!X) return;
+  if (!force && Date.now() - R.at < RESULT_S * 1000) return;
+  R.at = Date.now();
+  const L = await X.get("/matches?type=svs-4v4"), ids = ((L && L.matches) || []).filter(m => m.gameType === "svs-4v4").map(m => +String(m.matchId).split("-").pop()).filter(n => n > 0);
+  if (!ids.length) return;
+  if (R.last == null) { R.last = Math.max(...ids); log("results from game", R.last); return; }
+  ids.filter(n => n > R.last).forEach(n => { if (!R.wait[n]) R.wait[n] = 0; });
+  for (const id of Object.keys(R.wait).map(Number).sort((a, b) => a - b)) {
+    let res; try { res = X.toGame(await X.get("/matches/svs-4v4-" + id)); } catch (e) { res = /^404 /.test(e.message) ? { skip: true } : { pending: true }; }
+    if (res.g && res.g.P.length === 8) { await post(X.embed({ ...res.g, id }, ALIASES || {})); log("posted result:", id, res.g.score.join("-")); delete R.wait[id]; }
+    else if (res.skip || res.g || ++R.wait[id] > RESULT_TRIES) delete R.wait[id];
+    R.last = Math.max(R.last, id);
+  }
 }
 
 async function loop(minutes) {
@@ -147,6 +172,7 @@ async function loop(minutes) {
     await sleep(POLL_S * 1000);
     try {
       if (Date.now() - at > DATA_MIN * 6e4) { try { I = await loadData(); } catch (e) {} at = Date.now(); }
+      try { await checkResults(false); } catch (e) { log("results:", e.message); }
       const L = await dget(`/channels/${CHANNEL}/messages?after=${last}&limit=100`); if (!L || !L.length) continue;
       L.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)); last = L[L.length - 1].id; seen += L.length;
       for (const m of L) {
@@ -155,6 +181,7 @@ async function loop(minutes) {
           if (!/match started/i.test(line)) continue;
           const mt = parse(line); if (!mt) { log("could not read:", line.slice(0, 120)); continue; }
           if (!QUEUES.test(mt.queue)) continue;
+          try { await checkResults(true); } catch (e) {}   // the last game's result goes out before the next preview
           await post(build(mt, I)); sent++; log("posted preview:", mt.A.join(", "), "vs", mt.B.join(", "));
         }
       }
