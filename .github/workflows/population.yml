@@ -37,6 +37,7 @@ jobs:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
           LEADERBOARD_WEBHOOK: ${{ secrets.LEADERBOARD_WEBHOOK }}
           REVIVAL_WEBHOOK: ${{ secrets.REVIVAL_WEBHOOK }}
+          WELCOME_WEBHOOK: ${{ secrets.WELCOME_WEBHOOK }}
           PLAYBOOK_WEBHOOK: ${{ secrets.PLAYBOOK_WEBHOOK }}
           EVENTS_WEBHOOK: ${{ secrets.EVENTS_WEBHOOK }}
         run: |
