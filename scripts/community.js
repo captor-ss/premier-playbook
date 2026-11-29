@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /* Community posts for Discord: every post links back to a Playbook page.
-     #player-revival   (REVIVAL_WEBHOOK)  "Welcome back" when a pilot plays after 21+ days away;
-                                          Sundays: pilots we have not seen in a while.
+     #arrivals         (WELCOME_WEBHOOK)  "Welcome back" when a pilot plays after 21+ days away
+                                          (falls back to REVIVAL_WEBHOOK if WELCOME_WEBHOOK is not set).
+     #player-revival   (REVIVAL_WEBHOOK)  Sundays: pilots we have not seen in a while.
      #playbook         (PLAYBOOK_WEBHOOK) new lines in the live site's update log (checked hourly);
                                           Wednesdays: Playbook feature of the week.
      #tournaments-events (EVENTS_WEBHOOK) Fridays: prac prime time, when to find a game.
@@ -14,7 +15,7 @@ const PRAC = path.join(ROOT, "prac.json"), DATA = path.join(ROOT, "data.json"), 
 const SITE = "https://playbook.ssrl.gg/";
 const DRY = process.env.DRY === "1", FORCE = process.env.FORCE || "";
 const NOW = process.env.NOW ? Date.parse(process.env.NOW) : Date.now();
-const HOOKS = { revival: process.env.REVIVAL_WEBHOOK, playbook: process.env.PLAYBOOK_WEBHOOK, events: process.env.EVENTS_WEBHOOK };
+const HOOKS = { arrivals: process.env.WELCOME_WEBHOOK || process.env.REVIVAL_WEBHOOK, revival: process.env.REVIVAL_WEBHOOK, playbook: process.env.PLAYBOOK_WEBHOOK, events: process.env.EVENTS_WEBHOOK };
 
 const BACK_DAYS = 21;                 // away this long, then a prac = welcome back
 const MISS_MIN = 30, MISS_FROM = 14, MISS_TO = 120, MISS_N = 10;   // missing pilots: pracs played, days away
@@ -78,7 +79,7 @@ async function main() {
     const top = M.length ? +M[M.length - 1].id : S.lastId;
     if (!first && back.length) {
       const L = back.slice(0, 8).map(b => `👋 ${link(b.n)} is back after **${b.d} days**: first prac ${b.won ? "a win" : "played"} (${b.kda}).${rating[b.k] ? ` Rating ${rating[b.k].r}${rating[b.k].rank ? `, #${rating[b.k].rank}` : ""}.` : ""}`);
-      if (await send("revival", { title: "Welcome back", url: SITE + "#hub", description: L.join("\n") + `\n\nSee where you stand now on the [ladder](${SITE}#hub).` }))
+      if (await send("arrivals", { title: "Welcome back", url: SITE + "#hub", description: L.join("\n") + `\n\nSee where you stand now on the [ladder](${SITE}#hub).` }))
         back.forEach(b => S.back[b.k] = NOW);
     }
     if (top !== S.lastId) { S.lastId = top; dirty = true; }
