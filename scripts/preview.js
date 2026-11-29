@@ -20,10 +20,14 @@ const SITE = "https://playbook.ssrl.gg/";
 const RAW = "https://raw.githubusercontent.com/captor-ss/premier-playbook/main/";
 const API = "https://discord.com/api/v10";
 const TOKEN = process.env.DISCORD_BOT_TOKEN || "", CHANNEL = process.env.DISCOBOT_CHANNEL_ID || "", HOOK = process.env.PREVIEW_WEBHOOK || "";
+const GUILD = process.env.GUILD_ID || "", WELCOME = process.env.WELCOME_WEBHOOK || "";
+const ALERT = process.env.ALERT_WEBHOOK || "", ALERT_ROLE = process.env.ALERT_ROLE_ID || "";
 
 const POLL_S = 20;            // seconds between looks at the channel
 const RESULT_S = 30;          // seconds between looks for finished games (result posts)
 const RESULT_TRIES = 30;
+const WELCOME_S = 60;         // seconds between looks for new server members
+const ALERT_S = 60, ALERT_AT = 12, ALERT_RESET = 8, ALERT_COOL_H = 3, ALERT_QUIET_MIN = 20;  // online count alert
 const SESSION_GAP = 30, SESSION_MIN = 4;   // minutes without a game that end a session; games for a wrap-up      // looks before giving up on a game whose stats are not ready
 const DATA_MIN = 5;           // minutes between prac.json refreshes
 const QUEUES = /4v4/i;        // only queues whose name matches get a preview
@@ -132,9 +136,9 @@ async function dget(p) {
   return r.json();
 }
 const textOf = m => [m.content, ...(m.embeds || []).flatMap(e => [e.title, e.description, ...(e.fields || []).flatMap(f => [f.name, f.value])])].filter(Boolean).join("\n");
-async function post(embed) {
-  const body = { username: "Playbook", allowed_mentions: { parse: [] }, embeds: [{ url: SITE + "#prac", color: 0x5b9bff, footer: { text: "playbook.ssrl.gg · win chance from prac ratings" }, ...embed }] };
-  const r = await fetch(HOOK, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+async function post(embed, hook, extra) {
+  const body = { username: "Playbook", allowed_mentions: { parse: [] }, ...(extra || {}), embeds: [{ url: SITE + "#prac", color: 0x5b9bff, footer: { text: "playbook.ssrl.gg · win chance from prac ratings" }, ...embed }] };
+  const r = await fetch(hook || HOOK, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
   if (!r.ok) throw new Error("webhook answered " + r.status);
 }
 
@@ -182,10 +186,63 @@ async function checkResults(force) {
   ids.filter(n => n > R.last).forEach(n => { if (!R.wait[n]) R.wait[n] = 0; });
   for (const id of Object.keys(R.wait).map(Number).sort((a, b) => a - b)) {
     let res; try { res = X.toGame(await X.get("/matches/svs-4v4-" + id)); } catch (e) { res = /^404 /.test(e.message) ? { skip: true } : { pending: true }; }
-    if (res.g && res.g.P.length === 8) { const g = { ...res.g, id }, e = X.embed(g, ALIASES || {}); R.games.push(g); e.description += series(g); await post(e); log("posted result:", id, res.g.score.join("-")); delete R.wait[id]; }
+    if (res.g && res.g.P.length === 8) { const g = { ...res.g, id }, e = X.embed(g, ALIASES || {}, res.feed); R.games.push(g); e.description += series(g); await post(e); log("posted result:", id, res.g.score.join("-")); delete R.wait[id]; }
     else if (res.skip || res.g || ++R.wait[id] > RESULT_TRIES) delete R.wait[id];
     R.last = Math.max(R.last, id);
   }
+}
+
+/* ---------- welcome: new server members, matched to the prac ladder ---------- */
+const WL = { since: Date.now(), done: new Set(), at: 0, off: false };
+const TIERS_ALL = TIERS;
+async function checkWelcome(I) {
+  if (!GUILD || !WELCOME || WL.off || Date.now() - WL.at < WELCOME_S * 1000) return;
+  WL.at = Date.now();
+  let after = "0", fresh = [];
+  for (let page = 0; page < 20; page++) {
+    let L; try { L = await dget(`/guilds/${GUILD}/members?limit=1000&after=${after}`); }
+    catch (e) { if (/403|401/.test(e.message)) { WL.off = true; log("welcome off: turn on Server Members Intent for the bot (" + e.message + ")"); } else log("welcome:", e.message); return; }
+    if (!L || !L.length) break;
+    L.forEach(m => { const t = Date.parse(m.joined_at || 0); if (m.user && !m.user.bot && t > WL.since && !WL.done.has(m.user.id)) fresh.push(m); });
+    after = L[L.length - 1].user.id; if (L.length < 1000) break;
+  }
+  for (const m of fresh.slice(0, 5)) {
+    WL.done.add(m.user.id);
+    const names = [m.nick, m.user.global_name, m.user.username].filter(Boolean);
+    const sq = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
+    let hit = null;
+    for (const n of names) { const o = I.pl[I.key(n)]; if (o && o.g) { hit = { ...o, n: o.n || n }; break; } }
+    if (!hit) for (const n of names) { const k = Object.keys(I.pl).find(k => sq(k) && sq(k) === sq(n)); if (k && I.pl[k].g) { hit = { ...I.pl[k], n: I.pl[k].n }; break; } }
+    const who = names[0] || "pilot", lines = [];
+    if (hit) {
+      const tier = hit.rating != null ? TIERS_ALL[tierOf(hit.rating)][0] : null;
+      lines.push(`You are already on the prac ladder as ${link(hit.n)}${hit.rank ? `: **#${hit.rank}**` : ""}${tier ? ` · **${tier}**` : ""}${hit.rating != null ? ` (rating ${hit.rating})` : ""} · ${hit.g} pracs logged.`);
+      lines.push("", `📊 Your stats, card and progress: [playbook.ssrl.gg](${SITE}#player/${encodeURIComponent(hit.n)})`);
+    } else {
+      lines.push("Every Standard Fours prac you play is logged on the **Playbook**: ladder, stats, your own pilot card and progress.");
+      lines.push("", `📊 [playbook.ssrl.gg](${SITE}) · 🏆 [prac ladder](${SITE}#hub)`, "Tip: use your in-game name as your server nickname, so your stats are easy to find.");
+    }
+    lines.push("", "🎮 New to 4v4? Check #how-to-play, then jump into a prac.");
+    try { await post({ title: `👋 Welcome, ${who}!`, url: SITE, description: lines.join("\n"), color: 0x3ad17a, footer: { text: "playbook.ssrl.gg" } }, WELCOME,
+      { content: `<@${m.user.id}>`, allowed_mentions: { users: [m.user.id] } }); log("welcomed:", who, hit ? "(on ladder)" : ""); }
+    catch (e) { log("welcome post:", e.message); }
+  }
+}
+
+/* ---------- online alert: the zone is filling up and no 4v4 is running ---------- */
+const AL = { at: 0, armed: true, last: 0, lastStart: 0 };
+async function checkAlert() {
+  if (!ALERT || Date.now() - AL.at < ALERT_S * 1000) return;
+  AL.at = Date.now();
+  let n; try { const r = await fetch("https://auth.subspacereloaded.com/playercount", { headers: { "User-Agent": "premier-playbook-preview/1.0" }, signal: AbortSignal.timeout(15000) }); n = +(await r.json()).playercount; } catch (e) { return; }
+  if (!isFinite(n)) return;
+  if (n <= ALERT_RESET) { AL.armed = true; return; }
+  if (!AL.armed || n < ALERT_AT || Date.now() - AL.last < ALERT_COOL_H * 36e5 || Date.now() - AL.lastStart < ALERT_QUIET_MIN * 6e4) return;
+  AL.armed = false; AL.last = Date.now();
+  const extra = ALERT_ROLE ? { content: `<@&${ALERT_ROLE}>`, allowed_mentions: { roles: [ALERT_ROLE] } } : {};
+  try { await post({ title: `🟢 ${n} pilots online on Subspace`, url: SITE + "#hub", color: 0x3ad17a, footer: { text: "playbook.ssrl.gg · online count from Subspace" },
+    description: `The zone is filling up: a good moment for a **4v4 prac**. Log in and join!\n\n🏆 See where you stand: [prac ladder](${SITE}#hub)` }, ALERT, extra); log("alert:", n, "online"); }
+  catch (e) { log("alert post:", e.message); }
 }
 
 async function loop(minutes) {
@@ -201,6 +258,8 @@ async function loop(minutes) {
     try {
       if (Date.now() - at > DATA_MIN * 6e4) { try { I = await loadData(); } catch (e) {} at = Date.now(); }
       try { await checkResults(false); } catch (e) { log("results:", e.message); }
+      try { await checkWelcome(I); } catch (e) { log("welcome:", e.message); }
+      try { await checkAlert(); } catch (e) { log("alert:", e.message); }
       try { const lg = R.games[R.games.length - 1]; if (lg && Date.now() - Date.parse(lg.at) > SESSION_GAP * 6e4 && !Object.keys(R.wait).length) await wrapUp(results()); } catch (e) { log("wrap-up:", e.message); }
       const L = await dget(`/channels/${CHANNEL}/messages?after=${last}&limit=100`); if (!L || !L.length) continue;
       L.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)); last = L[L.length - 1].id; seen += L.length;
@@ -210,6 +269,7 @@ async function loop(minutes) {
           if (!/match started/i.test(line)) continue;
           const mt = parse(line); if (!mt) { log("could not read:", line.slice(0, 120)); continue; }
           if (!QUEUES.test(mt.queue)) continue;
+          AL.lastStart = Date.now();
           try { await checkResults(true); } catch (e) {}   // the last game's result goes out before the next preview
           await post(build(mt, I)); sent++; log("posted preview:", mt.A.join(", "), "vs", mt.B.join(", "));
         }

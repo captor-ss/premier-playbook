@@ -23,7 +23,22 @@ const md = s => String(s).replace(/([\\*_~`|>\[\]()])/g, "\\$1");
 const link = n => `[**${md(n)}**](${SITE}#player/${encodeURIComponent(n)})`;
 const mvpScore = r => (+r[2] || 0) + 0.7 * (+r[4] || 0) - 0.4 * (+r[3] || 0) + 0.3 * (+r[16] || 0);
 
-function embed(m, AL) {
+const REPLAY = id => `https://replays.subspacereloaded.com/replay/match/svs-4v4-${id}`;
+const clock = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+// the go-ahead kill: after it the winners led for the rest of the game
+function decider(m, feed) {
+  if (!Array.isArray(feed) || !feed.length) return null;
+  const side = {}; m.P.forEach(r => side[r[0]] = r[1]);
+  let lead = 0, pick = null;
+  feed.slice().sort((a, b) => a[0] - b[0]).forEach(([t, k, v]) => {
+    const ks = side[k], vs = side[v]; if (!ks || !vs || ks === vs) return;
+    lead += (ks === m.win ? 1 : -1);
+    if (ks === m.win && lead === 1) pick = { t: +t, k, v };
+  });
+  return pick;
+}
+
+function embed(m, AL, feed) {
   const nameOf = n => AL[String(n).toLowerCase()] || n;
   const side = s => m.P.filter(r => r[1] === s);
   const pre = r => r[14] != null ? (+r[14]) - (+r[15] || 0) : null;
@@ -40,6 +55,9 @@ function embed(m, AL) {
   const mvp = W.slice().sort((x, y) => mvpScore(y) - mvpScore(x) || (+y[15] || 0) - (+x[15] || 0))[0];
   const row = L => L.map(r => `${link(nameOf(r[0]))} ${r[2]}/${r[3]}/${r[4]}${r[15] != null ? ` (${+r[15] >= 0 ? "+" : ""}${r[15]})` : ""}`).join(" · ");
   const lines = [head, "", `**Team A**${m.win === "A" ? " 🏆" : ""}: ${row(A)}`, `**Team B**${m.win === "B" ? " 🏆" : ""}: ${row(B)}`];
+  const dk = decider(m, feed || m.feed);
+  if (dk) lines.push("", `🎯 **Deciding kill:** ${link(nameOf(dk.k))} on ${md(nameOf(dk.v))} at **${clock(dk.t)}**, Team ${m.win} led from there to the end · [🎬 watch the replay](${REPLAY(m.id)})`);
+  else lines.push("", `[🎬 Replay](${REPLAY(m.id)})`);
   if (mvp) lines.push("", `⭐ **MVP:** ${link(nameOf(mvp[0]))} ${mvp[2]} kills, ${mvp[4]} assist${+mvp[4] === 1 ? "" : "s"}, ${mvp[3]} death${+mvp[3] === 1 ? "" : "s"}${+mvp[16] ? `, ${mvp[16]} solo` : ""}`);
   return { title: `Result · ${m.dur || ""}`.trim(), url: SITE + "#prac", description: lines.join("\n").slice(0, 3500), color: pct != null && pct < 47 ? 0xff5a5a : 0x3ad17a, footer: { text: "K/D/A (rating ±) · playbook.ssrl.gg" } };
 }
@@ -57,7 +75,7 @@ function main() {
   const fresh = M.filter(m => +m.id > S.lastId && (process.env.ALL === "1" || (m.at || "") >= cut)).slice(-MAX_POST);
   const save = () => { S.lastId = Math.max(S.lastId, top); if (!DRY) fs.writeFileSync(STATE, JSON.stringify(S)); };
   if (!fresh.length) return save();
-  const embeds = fresh.map(m => embed(m, AL));
+  const embeds = fresh.map(m => embed(m, AL, (P.pracFeed || {})[String(m.id)]));
   embeds.forEach(e => { log("##", e.title); e.description.split("\n").forEach(l => log("  ", l)); });
   if (!HOOK || DRY) { save(); return log(HOOK ? "dry run" : "no PREVIEW_WEBHOOK: logged only"); }
   return fetch(HOOK, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "Playbook", allowed_mentions: { parse: [] }, embeds }), signal: AbortSignal.timeout(20000) })
