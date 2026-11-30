@@ -38,6 +38,21 @@ const day = t => new Date(t).toISOString().slice(0, 10);
 const tierOf = r => { let i = 0; TIERS.forEach((t, k) => { if (r >= t[1]) i = k; }); return i; };
 const arrow = d => d > 0 ? `▲${d}` : d < 0 ? `▼${-d}` : "–";
 
+// prac quality, same formula as the Playbook's Prac quality meter: 40 % finished to 12, 40 % competitive
+// (won by 5 or less), 20 % teamwork (assists per kill, 1.6 = full marks)
+function quality(L) {
+  if (L.length < 5) return null;
+  const fin = L.filter(m => !m.ff), mar = fin.map(m => Math.abs((m.score || [0, 0])[0] - (m.score || [0, 0])[1]));
+  let k = 0, a = 0; L.forEach(m => m.P.forEach(r => { k += +r[2] || 0; a += +r[4] || 0; }));
+  const finP = fin.length / L.length * 100, compP = fin.length ? mar.filter(x => x <= 5).length / fin.length * 100 : 0, blowP = fin.length ? mar.filter(x => x >= 8).length / fin.length * 100 : 0;
+  const apk = k ? a / k : 0, team = Math.min(100, apk / 1.6 * 100);
+  return { n: L.length, finP, compP, blowP, apk, q: Math.round(.4 * finP + .4 * compP + .2 * team) };
+}
+const qLine = (lab, Q, P) => {
+  const ar = (a, b) => b == null ? "" : a > b + .5 ? ` ▲${Math.round(a - b)}` : a < b - .5 ? ` ▼${Math.round(b - a)}` : " =";
+  return `🩺 **${lab}: ${Q.q}**${P ? ar(Q.q, P.q) : ""} · ${Q.n} pracs · ${Math.round(Q.compP)}% competitive${P ? ar(Q.compP, P.compP) : ""} · ${Math.round(Q.finP)}% finished${P ? ar(Q.finP, P.finP) : ""} · ${Math.round(Q.blowP)}% blowouts · ${Q.apk.toFixed(2)} assists/kill`;
+};
+
 function main() {
   if (!fs.existsSync(PRAC)) return log("no prac.json");
   const P = JSON.parse(fs.readFileSync(PRAC, "utf8"));
@@ -166,6 +181,8 @@ function main() {
     const bl = [["🎯 Gun acc", top(o => o.gn ? o.gun / o.gn : NaN, v => Math.round(v) + "%")], ["💣 Bomb acc", top(o => o.bn ? o.bomb / o.bn : NaN, v => Math.round(v) + "%")],
       ["🛡️ Forced reps", top(o => o.rep / o.g, v => v.toFixed(1) + "/prac")], ["💥 Damage", top(o => o.dmg / o.g, v => Math.round(v) + "k/prac")], ["⚙️ Efficiency", top(o => o.eff / o.g, v => v.toFixed(2))]].filter(x => x[1]);
     if (bl.length) w.push(`📊 **Box-score leaders** (${WK_GAMES}+ pracs): ` + bl.map(x => `${x[0]} ${x[1]}`).join(" · "));
+    { const iso = t => new Date(t).toISOString(), Q = quality(M.filter(m => m.at >= iso(NOW - 7 * 864e5) && m.at <= nowIso)), Pq = quality(M.filter(m => m.at >= iso(NOW - 14 * 864e5) && m.at < iso(NOW - 7 * 864e5)));
+      if (Q) w.unshift(qLine("Prac quality this week", Q, Pq) + ` · [charts](${SITE}#prac)`); }
     if (w.length) embeds.push({ title: "Week in pracs", url: SITE + "#prac", description: w.join("\n").slice(0, 2500), color: 0x3ba7ff });
   }
   // first post of a month: the month that ended
@@ -174,6 +191,9 @@ function main() {
     if (top.length) m.push("**Challenger & Grandmaster:** " + top.map(x => `${link(x.p)} ${x.r}`).join(" · "));
     const up = L.filter(x => ago(S.month.snap, x) && tierOf(x.r) > tierOf(ago(S.month.snap, x)[1])).sort((a, b) => b.r - a.r);
     if (up.length) m.push("**Climbed a tier this month:** " + up.slice(0, 25).map(x => `${link(x.p)} ${TIERS[tierOf(ago(S.month.snap, x)[1])][0]} → ${TIERS[tierOf(x.r)][0]}`).join(" · "));
+    { const pm = S.month.ym, d0 = new Date(pm + "-01T00:00:00Z"), prevYm = new Date(Date.UTC(d0.getUTCFullYear(), d0.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
+      const Q = quality(M.filter(x => String(x.at).slice(0, 7) === pm)), Pq = quality(M.filter(x => String(x.at).slice(0, 7) === prevYm));
+      if (Q) m.unshift(qLine(`Prac quality in ${pm}`, Q, Pq) + (Pq ? ` (vs ${prevYm})` : "") + ` · [charts](${SITE}#prac)`); }
     if (m.length) embeds.push({ title: `Month in review · ${S.month.ym}`, url: SITE + "#progress", description: m.join("\n").slice(0, 2000), color: 0xb36bff });
   }
   if (!S.month || S.month.ym !== ym) S.month = { ym, snap };
