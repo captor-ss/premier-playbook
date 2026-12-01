@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* Season Two sign-ups from ssrl.gg (Chaos Draft League page) -> signups.json + one live Discord board.
-   Goal: 80 pilots and 8 captains = 8 squads of 10. Runs every round in population.yml.
+   Goal: 100+ pilots and at least 8 squads (minimums, no caps: more squads if sign-ups allow). Runs every round in population.yml.
    - signups.json: { at, count, names[{n, id, cap}], captains, goal, teams, src }  (read by the Playbook)
    - Discord (SIGNUPS_WEBHOOK): one board message that is edited in place (progress bar, captains,
      newest pilots), plus a new message only at milestones (every 8 pilots, every new captain level,
@@ -11,7 +11,7 @@ const ROOT = path.resolve(__dirname, "..");
 const OUT = path.join(ROOT, "signups.json"), STATE = path.join(ROOT, "signups_state.json");
 const SRC = "https://ssrl.gg/chaos-draft-league", SITE = "https://playbook.ssrl.gg/";
 const HOOK = process.env.SIGNUPS_WEBHOOK || "", DRY = process.env.DRY === "1";
-const GOAL = 80, TEAMS = 8, STEP = 8;
+const GOAL = 100, TEAMS = 8, STEP = 10;
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), "signups:", ...a);
 const md = s => String(s).replace(/([\\*_~`|>\[\]()])/g, "\\$1");
 const dec = s => String(s).replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&nbsp;/g, " ").trim();
@@ -21,7 +21,7 @@ function parse(html) {
   const out = { count: null, names: [] };
   const c = html.replace(/<[^>]+>/g, " ").match(/(\d+)\s*signed up/i); if (c) out.count = +c[1];
   // the signed-up block: from "Signed-up pilots" to the next section ("Format")
-  const i = html.search(/Signed-up pilots/i), j = i < 0 ? -1 : html.slice(i).search(/>\s*Format\s*</i);
+  const i = html.search(/Signed-up pilots/i), j = i < 0 ? -1 : html.slice(i).search(/>\s*(Season format|Format|Full rules|League rules)\s*</i);
   const block = i < 0 ? "" : html.slice(i, j > 0 ? i + j : i + 60000);
   const seen = new Set();
   // pilot links: <a href="/pilots/12">Name ... (trophy icon)</a>
@@ -36,6 +36,9 @@ function parse(html) {
       .forEach(n => { if (!seen.has(n.toLowerCase()) && n.length <= 24) { seen.add(n.toLowerCase()); out.names.push({ n, id: null, cap: false }); } });
   }
   const cw = html.replace(/<[^>]+>/g, " ").match(/(\d+)\s*willing to captain/i); out.captains = cw ? +cw[1] : out.names.filter(x => x.cap).length;
+  // the list ends where the page's next section starts; keep only as many names as the page counts
+  out.names = out.names.filter(x => !/^</.test(x.n) && !/^(season format|format|full rules|league rules|matches|squads|top|single|elimination|best of|playoff.*|v|·|pilots minimum)$/i.test(x.n));
+  if (out.count != null && out.names.length > out.count) out.names = out.names.slice(0, out.count);
   if (out.count == null) out.count = out.names.length;
   return out;
 }
@@ -59,14 +62,14 @@ async function hook(method, url, body) {
   if (!DRY) fs.writeFileSync(OUT, JSON.stringify(J));
   log(`${P.count} signed up, ${P.captains} captains, ${P.names.length} names parsed${fresh.length ? ", new: " + fresh.join(", ") : ""}`);
 
-  const squads = Math.min(TEAMS, Math.floor(P.count / 10)), capsNeed = Math.max(0, TEAMS - P.captains);
+  const perSq = (P.count / TEAMS).toFixed(1), capsNeed = Math.max(0, TEAMS - P.captains);
   const board = {
     title: `🚀 Season Two sign-ups: ${P.count} / ${GOAL}`, url: SRC, color: P.count >= GOAL ? 0x3ad17a : 0xffd400,
     description: [
       `\`${bar(P.count, GOAL)}\` **${Math.round(P.count / GOAL * 100)}%**`,
-      `🏆 Captains: **${P.captains} / ${TEAMS}** \`${bar(P.captains, TEAMS, 8)}\`${capsNeed ? ` · ${capsNeed} more needed` : " · all set"}`,
-      `👥 Enough pilots for **${squads} squad${squads === 1 ? "" : "s"}** of 10 · goal **${TEAMS} squads**`,
-      P.count < GOAL ? `**${GOAL - P.count} more pilots** to reach the goal. Bring a friend back to Subspace!` : "🎉 **Goal reached!**",
+      `🏆 Willing to captain: **${P.captains}** · league ops and the council pick the captains (${TEAMS}+ squads)${capsNeed ? ` · at least ${capsNeed} more candidates wanted` : ""}`,
+      `👥 **${perSq} pilots per squad** at the minimum ${TEAMS} squads · goal **${GOAL}+ pilots**, more squads if we get them`,
+      P.count < GOAL ? `**${GOAL - P.count} more pilots** to reach the goal. Bring a friend back to Subspace!` : `🎉 **Goal reached!** ${P.count - GOAL ? `+${P.count - GOAL} over, keep them coming!` : ""}`,
       "", `**Signed up:** ${P.names.map(x => md(x.n) + (x.cap ? " 🏆" : "")).join(", ")}`.slice(0, 3000),
       "", `👉 [Sign up on ssrl.gg](${SRC}) · [See the pilots' stats on the Playbook](${SITE}#signups)`].join("\n"),
     footer: { text: "updates automatically · ssrl.gg Chaos Draft League" }, timestamp: J.at };
@@ -81,9 +84,9 @@ async function hook(method, url, body) {
   // milestones: every STEP pilots, each captain added, goal
   S.done = S.done || [];
   const ms = [];
-  for (let v = STEP; v <= P.count; v += STEP) if (!S.done.includes("p" + v) && S.count != null) { S.done.push("p" + v); if (v > (S.count || 0)) ms.push(v >= GOAL ? `🎉 **${v} pilots signed up – goal reached!** ${TEAMS} squads of 10 are on.` : `📣 **${v} pilots signed up!** Enough for ${Math.floor(v / 10)} squad${Math.floor(v / 10) === 1 ? "" : "s"} of 10 · ${GOAL - v} to go.`); }
+  for (let v = STEP; v <= P.count; v += STEP) if (!S.done.includes("p" + v) && S.count != null) { S.done.push("p" + v); if (v > (S.count || 0)) ms.push(v === GOAL ? `🎉 **${v} pilots signed up – goal reached!** Keep them coming.` : v > GOAL ? `🎉 **${v} pilots signed up!** ${v - GOAL} over the goal.` : `📣 **${v} pilots signed up!** ${(v / TEAMS).toFixed(1)} per squad with ${TEAMS} squads · ${GOAL - v} to go.`); }
     else if (S.count == null) S.done.includes("p" + v) || S.done.push("p" + v);
-  if (S.captains != null && P.captains > S.captains) ms.push(`🏆 **${P.captains} / ${TEAMS} captains** ready${capsNeed ? ` · ${capsNeed} more needed: sign up as a captain!` : " · every squad has a captain!"}`);
+  if (S.captains != null && P.captains > S.captains) ms.push(`🏆 **${P.captains} pilots willing to captain** · league ops and the council pick the captains for ${TEAMS}+ squads${capsNeed ? ` · more candidates welcome: tick "captain" when you sign up` : ""}`);
   if (fresh.length && ms.length) ms.push(`Welcome aboard: ${fresh.map(md).join(", ")}`);
   if (ms.length) await hook("POST", base, { username: "Playbook", allowed_mentions: { parse: [] }, content: ms.join("\n") + `\n${SRC}` });
   S.names = P.names.map(x => x.n); S.count = P.count; S.captains = P.captains;
