@@ -121,14 +121,14 @@ function main() {
       const won = m.win === r[1], who = link(disp[k]);
       streak[k] = won ? (streak[k] || 0) + 1 : 0;
       if (go && won && STREAKS.includes(streak[k])) add(k, 5, `🔥 ${who} has won **${streak[k]} pracs in a row**.`);
-      if (go && r[2] >= BIG_K) add(k, 4, `💥 ${who} dropped **${r[2]} kills** in one prac (${r[2]}-${r[3]}-${r[4]}${won ? ", win" : ""}).`);
-      else if (go && (r[16] || 0) >= SOLO) add(k, 4, `🗡️ ${who} got **${r[16]} solo kills** in one prac (${r[2]}-${r[3]}-${r[4]}).`);
-      else if (go && r[4] >= BIG_A) add(k, 3, `🤝 ${who} set up **${r[4]} assists** in one prac (${r[2]}-${r[3]}-${r[4]}).`);
+      if (go && r[2] >= BIG_K) add(k, 4, `💥 ${who} dropped **${r[2]} kills** in one prac (${r[2]}/${r[3]}/${r[4]} K/D/A${won ? ", win" : ""}).`);
+      else if (go && (r[16] || 0) >= SOLO) add(k, 4, `🗡️ ${who} got **${r[16]} solo kills** in one prac (${r[2]}/${r[3]}/${r[4]} K/D/A).`);
+      else if (go && r[4] >= BIG_A) add(k, 3, `🤝 ${who} set up **${r[4]} assists** in one prac (${r[2]}/${r[3]}/${r[4]} K/D/A).`);
       if (go && won && r[3] === 0 && r[2] >= UNT_K && mi >= UNT_MIN) add(k, 4, `👻 ${who} went **untouchable**: ${pl(r[2], "kill")}, 0 deaths in ${r[13]}.`);
       // box-score feats: accuracy, forced repels, damage, efficiency, wasted repels (5+ minutes played)
       if (go && mi >= 5) {
-        if (r[10] != null && r[10] >= SNIPER) add(k, 3.5, `🎯 **Sniper:** ${who} hit **${r[10]}%** of gun shots (${r[2]}-${r[3]}-${r[4]}).`);
-        else if (r[11] != null && r[11] >= BOMBER) add(k, 3.5, `💣 **Bomb master:** ${who} landed **${r[11]}%** of bombs (${r[2]}-${r[3]}-${r[4]}).`);
+        if (r[10] != null && r[10] >= SNIPER) add(k, 3.5, `🎯 **Sniper:** ${who} hit **${r[10]}%** of gun shots (${r[2]}/${r[3]}/${r[4]} K/D/A).`);
+        else if (r[11] != null && r[11] >= BOMBER) add(k, 3.5, `💣 **Bomb master:** ${who} landed **${r[11]}%** of bombs (${r[2]}/${r[3]}/${r[4]} K/D/A).`);
         else if ((+r[5] || 0) >= WALL) add(k, 3.5, `🛡️ **Wall:** ${who} forced **${r[5]} repels** in one prac.`);
         else if ((+r[6] || 0) >= DMG_K) add(k, 3.5, `💥 **Damage machine:** ${who} dealt **${r[6]}k damage** (took ${r[7]}k).`);
         else if ((+r[8] || 0) >= EFF && mi >= (mins(m.dur) || 0) - 0.5) add(k, 3.3, `⚙️ **Efficient:** ${who} ran **${r[8]} efficiency** for the whole game.`);
@@ -139,8 +139,8 @@ function main() {
       solid[k] = r[2] > r[3] ? (solid[k] || 0) + 1 : 0;
       const before = kills[k] || 0; kills[k] = before + r[2];
       if (go) {
-        if (r[2] >= CARRY_K && r[3] <= 1) add(k, 5, `💀 ${who} ran a **flawless carry**: ${r[2]}-${r[3]}-${r[4]}${won ? " in a win" : ""}.`);
-        else if (r[2] + r[4] >= INVOLVE) add(k, 4.5, `🎯 ${who} was in on **${r[2] + r[4]} points** in one prac (${r[2]}-${r[3]}-${r[4]}).`);
+        if (r[2] >= CARRY_K && r[3] <= 1) add(k, 5, `💀 ${who} ran a **flawless carry**: ${r[2]}/${r[3]}/${r[4]} K/D/A${won ? " in a win" : ""}.`);
+        else if (r[2] + r[4] >= INVOLVE) add(k, 4.5, `🎯 ${who} was in on **${r[2] + r[4]} points** in one prac (${r[2]}/${r[3]}/${r[4]} K/D/A).`);
         const n = L.length, sum = c => L.slice(n - c).reduce((a, x) => a + x.k, 0);
         if (n >= 5 && sum(5) >= PREDATOR && cool("pred|" + k, m.date, 3)) add(k, 5.5, `🐺 ${who} has **${sum(5)} kills in the last 5 pracs**.`);
         else if (n >= 3 && sum(3) >= FRENZY && cool("frenzy|" + k, m.date, 3)) add(k, 5.5, `⚡ ${who} is on a kill frenzy: **${sum(3)} kills in 3 pracs**.`);
@@ -232,12 +232,12 @@ function main() {
       const w = top(o => o.w * 100 + o.w / o.g, o => o.g >= 3); if (w) out.push(`🏆 Most wins: ${link(w.n)} (${w.w}–${w.g - w.w})`);
       const c = top(o => o.chg, o => o.g >= 3); if (c && c.chg > 0) out.push(`🚀 Biggest climber: ${link(c.n)} (+${c.chg} rating in ${pl(c.g, "prac")})`);
       const f = top(o => o.k / o.g, o => o.g >= 4); if (f) out.push(`💥 Top fragger: ${link(f.n)} (${(f.k / f.g).toFixed(1)} kills per prac over ${f.g})`);
-      const kd = top(o => (o.k + o.a) / Math.max(1, o.d), o => o.g >= 4); if (kd) out.push(`🎯 Best K+A/D: ${link(kd.n)} (${kd.k}-${kd.d}-${kd.a})`);
+      const kd = top(o => (o.k + o.a) / Math.max(1, o.d), o => o.g >= 4); if (kd) out.push(`🎯 Best K+A/D: ${link(kd.n)} **${((kd.k + kd.a) / Math.max(1, kd.d)).toFixed(2)}** (${kd.k} kills, ${kd.d} deaths, ${kd.a} assists in ${pl(kd.g, "prac")})`);
       const act = top(o => o.g); if (act) out.push(`⏱️ Most active: ${link(act.n)} (${pl(act.g, "prac")})`);
       const perf = V.filter(o => o.g >= 5 && o.w === o.g).sort((a, b) => b.g - a.g); if (perf.length) out.push(`✨ Perfect day: ${perf.slice(0, 3).map(o => `${link(o.n)} (${o.g}–0)`).join(", ")}`);
       const DP = {}; G.forEach(m => ["A", "B"].forEach(sd => { if (m.win !== sd) return; const T = m.P.filter(r => r[1] === sd && mins(r[13]) >= 3).map(r => nameOf(r[0])); for (let i = 0; i < T.length; i++) for (let j = i + 1; j < T.length; j++) { const id = [T[i], T[j]].sort((a, b) => a.toLowerCase() < b.toLowerCase() ? -1 : 1).join(" + "); DP[id] = (DP[id] || 0) + 1; } }));
       const duo = Object.entries(DP).sort((a, b) => b[1] - a[1])[0]; if (duo && duo[1] >= 4) out.push(`🤝 Duo of the day: **${md(duo[0])}** (${duo[1]} wins together)`);
-      let best = null; G.forEach(m => m.P.forEach(r => { if (mins(r[13]) < 8) return; const v = r[2] * 2 + r[4] - r[3] * 2; if (!best || v > best.v) best = { v, n: nameOf(r[0]), l: `${r[2]}-${r[3]}-${r[4]}` }; }));
+      let best = null; G.forEach(m => m.P.forEach(r => { if (mins(r[13]) < 8) return; const v = r[2] * 2 + r[4] - r[3] * 2; if (!best || v > best.v) best = { v, n: nameOf(r[0]), l: `${r[2]}/${r[3]}/${r[4]} K/D/A` }; }));
       if (best) out.push(`🎬 Game of the day: ${link(best.n)} (${best.l})`);
       recap = { title: `Prac recap · ${yday}`, text: out.join("\n") };
     }
