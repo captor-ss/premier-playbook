@@ -22,8 +22,9 @@ const rd = f => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, f), "u
   const hki = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Helsinki" }).format(now);
   const R = TS_compute(P.pracMatches, { aliases: D.aliases, ladder: P.pracAll, today: hki });
   const md = s => String(s).replace(/([*_`~|\\>])/g, "\\$1");
+  // each embed gets its own link: Discord folds embeds of one message that share a link into one
   const embeds = R.cats.map((c, i) => ({
-    title: `${c.e} ${c.t}`, url: SITE + (c.id === "ladder" ? "" : ""), color: [0xffe58a, 0x3dd68c, 0xff9f43, 0xff5c5c, 0x7aa7ff, 0x3dd6c6, 0xc084fc, 0x5865f2, 0xc9d1dc][i % 9],
+    title: `${c.e} ${c.t}`, url: SITE.replace("/#", `/?ts=${c.id}#`), color: [0xffe58a, 0x3dd68c, 0xff9f43, 0xff5c5c, 0x7aa7ff, 0x3dd6c6, 0xc084fc, 0x5865f2, 0xc9d1dc][i % 9],
     description: (c.rows.slice(0, 5).map(r => `\`${r.rank}.\` **${md(r.n)}** — ${md(r.v)} · ${md(r.x)}`).join("\n") || "_Not enough pracs yet_") + `\n-# ${md(c.sub)}`
   }));
   embeds[embeds.length - 1].footer = { text: `Updated ${hki} · full rankings on the Playbook` };

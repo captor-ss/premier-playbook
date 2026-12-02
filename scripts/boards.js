@@ -109,7 +109,7 @@ async function board(name, hook, S, embeds) {
   const feed = fresh.filter(f => f.id.startsWith("leg:") || process.env.UNLOCKS_ALL === "1").slice(0, 10);
   if (feed.length) {
     const E = feed.map(({ p, id }) => { const [kind, key] = id.split(":"), def = (kind === "leg" ? V.LEG : V.ACH).find(a => a[0] === key) || [key, key, "", 0], W = cnt(kind, key).length;
-      return { color: kind === "leg" ? 0xff5c5c : 0x3dd68c, title: `${kind === "leg" ? "💀" : "🎖"} ${p.n} unlocked ${def[1]}`, url: `${LINK}/#player/${encodeURIComponent(p.n)}`,
+      return { color: kind === "leg" ? 0xff5c5c : 0x3dd68c, title: `${kind === "leg" ? "💀" : "🎖"} ${p.n} unlocked ${def[1]}`, url: `${LINK}/?u=${encodeURIComponent(id)}#player/${encodeURIComponent(p.n)}`,
         description: `${md(def[2])} · ${def[3]} XP\n${W <= 1 ? "First pilot ever to get it!" : `${W} pilots have it now (${Math.round(W / N * 100)}%)`}` }; });
     if (DRY) log("feed", E.map(e => e.title)); else if (HOOK.feed) { for (const part of pack(E)) await call("POST", HOOK.feed.split("?")[0], { username: "Playbook", allowed_mentions: { parse: [] }, embeds: part }); log("feed posted", E.length); }
   } else if (!seenBefore) log("feed: first run, current unlocks recorded without posting");
