@@ -86,6 +86,28 @@ function TS_compute(games, opt) {
     ms.sort((a, b) => a.date.localeCompare(b.date));
     return { n: names[k], games: L.length, first: L[0].m.date, weeks, cmp, nNow: now.length, nThen: then.length, milestones: ms, skills: TL }; };
 
+  // items: per-pilot item use (prac.json X, logged from 29 Nov 2026) against what pilots in the same ships use
+  const ITEMS = [["firesRepel", "Repels", "🛡"], ["firesDecoy", "Decoys", "🎭"], ["firesThor", "Thors", "⚡"], ["firesMine", "Mines", "💣"], ["firesBurst", "Bursts", "✴️"]];
+  const durS = m => { const [a, b] = String(m.dur || "0:0").split(":").map(Number); return (a || 0) * 60 + (b || 0); };
+  const shipOf = (m, n) => { const L = (m.S || {})[n]; if (!L || !L.length) return "?"; const T = {}, end = durS(m);
+    L.forEach((e, i) => { const t1 = i + 1 < L.length ? L[i + 1][0] : end; T[e[1]] = (T[e[1]] || 0) + Math.max(1, t1 - e[0]); });
+    return Object.entries(T).sort((a, b) => b[1] - a[1])[0][0]; };
+  const XS = {}, XP = {}; G.forEach(m => { if (!m.X) return; (m.P || []).forEach(r => { const x = m.X[r[0]], mn = mins(r); if (!x || mn < 5) return; const sh = shipOf(m, r[0]);
+    const o = XS[sh] = XS[sh] || { min: 0 }; o.min += mn; ITEMS.forEach(([f]) => o[f] = (o[f] || 0) + (x[f] || 0));
+    const k = keyOf(r[0]), q = XP[k] = XP[k] || { min: 0, ships: {}, g: 0, first: m.date }; q.g++; q.min += mn; q.ships[sh] = (q.ships[sh] || 0) + mn; ITEMS.forEach(([f]) => q[f] = (q[f] || 0) + (x[f] || 0)); }); });
+  const live = ITEMS.filter(([f]) => Object.values(XS).some(o => o[f] > 0));
+  const tools = n => { const q = XP[keyOf(n)]; if (!q) return { min: 0, g: 0, items: [] };
+    const items = live.map(([f, label, e]) => { let ex = 0; Object.entries(q.ships).forEach(([sh, mn]) => { const o = XS[sh]; if (o && o.min >= 30) ex += o[f] / o.min * mn; });
+      const own = q[f] || 0, ratio = ex > 0 ? own / ex : null;
+      return { f, label, e, own, per10: own / q.min * 10, typ10: ex / q.min * 10, ratio, status: ratio == null ? null : ratio < 0.6 ? "low" : ratio > 1.5 ? "high" : "ok" }; });
+    return { min: q.min, g: q.g, first: q.first, ships: Object.entries(q.ships).sort((a, b) => b[1] - a[1]).map(x => x[0]), items }; };
+  // value of one skill or item for a pilot between two dates (goals); null when there are too few games
+  const goalVal = (n, id, from, to, minG) => { const L = (idx[keyOf(n)] || []).filter(x => x.m.date >= from && (!to || x.m.date < to)); if (L.length < (minG || 3)) return { v: null, g: L.length };
+    if (id.startsWith("item:")) { const f = id.slice(5); let c = 0, mn = 0, g = 0; L.forEach(x => { const xx = x.m.X && x.m.X[x.r[0]]; if (!xx) return; c += xx[f] || 0; mn += mins(x.r); g++; });
+      return { v: mn >= 20 ? c / mn * 10 : null, g }; }
+    return { v: tlVal(L, id), g: L.length }; };
+  const goalList = () => TL.map(([id, l, low, u]) => ({ id, label: l, low, unit: u })).concat(live.map(([f, l]) => ({ id: "item:" + f, label: l + " used / 10 min", low: 0, unit: "" })));
+
   const top = (L, f, low) => L.filter(o => o[f] != null && isFinite(o[f])).sort((a, b) => low ? a[f] - b[f] : b[f] - a[f]);
   const f1 = v => v.toFixed(1), f0 = v => Math.round(v);
   const ladder = (opt.ladder || []).filter(x => x.r != null).slice().sort((a, b) => b.r - a.r);
@@ -106,6 +128,6 @@ function TS_compute(games, opt) {
     { id: "surv", e: "🧱", t: "Fewest deaths per 10 min", sub: `last ${WIN} days · ${MIN_G}+ pracs`, rows: top(recent, "d10", 1).map(o => ({ n: o.n, v: o.d10.toFixed(2), x: `${o.d} deaths in ${f0(o.min)} min` })) }
   ];
   C.forEach(c => c.rows.forEach((r, i) => r.rank = i + 1));
-  return { today, cats: C, underdog, player, timeline, expP, tier };
+  return { today, cats: C, underdog, player, timeline, tools, goalVal, goalList, expP, tier };
 }
 if (typeof module !== "undefined") module.exports = { TS_compute };
