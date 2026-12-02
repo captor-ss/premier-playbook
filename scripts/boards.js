@@ -84,7 +84,7 @@ async function board(name, hook, S, embeds) {
     description: `Every pilot on the ranked prac ladder, with rank and division. Ranks: Iron <100 · Bronze 100 · Silver 150 · Gold 200 · Platinum 250 · Diamond 300 · Master 350 · Grandmaster 400 · Challenger 450+. Each rank has divisions IV–I, one every 12.5 rating.\n[Your road to Challenger on the Playbook →](${LINK}/#hub)` }];
   let rank = 0;
   V.tiers.slice().reverse().forEach(t => { const P = V.ladder.filter(x => x.tier === t); if (!P.length) return;
-    lv.push(...chunked(`${t} · ${P.length} pilot${P.length === 1 ? "" : "s"}`, TC[t] || 0x888888, P.map(x => { rank++; return `\`${String(rank).padStart(3)}\` **${md(x.p)}** ${x.div ? x.div + " · " : ""}${x.r}${x.chg ? ` (${x.chg > 0 ? "+" : ""}${x.chg})` : ""}${x.w != null ? ` · ${x.w}–${x.l}` : ""}`; }))); });
+    lv.push(...chunked(`${t} · ${P.length} pilot${P.length === 1 ? "" : "s"}`, TC[t] || 0x888888, P.map(x => { rank++; return `\`${String(rank).padStart(3)}\` **${md(x.p)}** · ${x.r}${x.div ? ` · ${t} ${x.div}` : ""}${x.chg ? ` (${x.chg > 0 ? "+" : ""}${x.chg})` : ""}${x.w != null ? ` · ${x.w}–${x.l}` : ""}`; }))); });
   lv[lv.length - 1].footer = { text: stamp };
   await board("levels", HOOK.levels, S, lv);
 
