@@ -2,9 +2,9 @@
 /* Season Two sign-ups from ssrl.gg (Chaos Draft League page) -> signups.json + one live Discord board.
    Goal: 100+ pilots and at least 8 squads (minimums, no caps: more squads if sign-ups allow). Runs every round in population.yml.
    - signups.json: { at, count, names[{n, id, cap}], captains, goal, teams, src }  (read by the Playbook)
-   - Discord (SIGNUPS_WEBHOOK): one board message that is edited in place (progress bar, captains,
-     newest pilots), plus a new message only at milestones (every 8 pilots, every new captain level,
-     goal reached). State in signups_state.json (board message id, last count, milestones done).
+   - Discord (SIGNUPS_WEBHOOK): one board message that is edited in place (progress bar, captains, pilots),
+     a short post for every new sign-up (with their prac rank), milestone posts (every 10 pilots, more captains,
+     goal reached) and a weekly report on Mondays after 09 UTC. State in signups_state.json (board message id, last count, milestones done).
    Env: SIGNUPS_WEBHOOK, DRY=1 (log only), HTML=<file> (parse a saved page instead of fetching). */
 const fs = require("fs"), path = require("path");
 const ROOT = path.resolve(__dirname, "..");
@@ -15,6 +15,16 @@ const GOAL = 100, TEAMS = 8, STEP = 10;
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), "signups:", ...a);
 const md = s => String(s).replace(/([\\*_~`|>\[\]()])/g, "\\$1");
 const dec = s => String(s).replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&nbsp;/g, " ").trim();
+const DRAFT = Date.parse("2027-01-16T01:00:00Z");   // Fri 15 Jan 2027, 8 PM ET
+const isoWeek = d => { const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())), w = (t.getUTCDay() + 6) % 7; t.setUTCDate(t.getUTCDate() - w + 3);
+  const y = t.getUTCFullYear(), f = new Date(Date.UTC(y, 0, 4)); return y + "-W" + String(1 + Math.round(((t - f) / 864e5 - 3 + ((f.getUTCDay() + 6) % 7)) / 7)).padStart(2, "0"); };
+// prac ladder rank for a pilot (prac.json pracAll + aliases from data.json)
+let LAD = null; const ladderRow = n => { if (!LAD) { LAD = {}; try { const P = JSON.parse(fs.readFileSync(path.join(ROOT, "prac.json"), "utf8")), A = (JSON.parse(fs.readFileSync(path.join(ROOT, "data.json"), "utf8")).aliases) || {};
+    const al = {}; Object.entries(A).forEach(([k, v]) => al[k.toLowerCase()] = String(v).toLowerCase()); (P.pracAll || []).forEach(x => { if (x.r != null) LAD[x.p.toLowerCase()] = x; LAD.__al = al; }); } catch (e) {} }
+  const k = String(n).toLowerCase(); return LAD[k] || (LAD.__al && LAD[LAD.__al[k]]) || null; };
+const TIERS = [["Iron", 0], ["Bronze", 100], ["Silver", 150], ["Gold", 200], ["Platinum", 250], ["Diamond", 300], ["Master", 350], ["Grandmaster", 400], ["Challenger", 450]];
+const tierOf = r => { let i = 0; TIERS.forEach((t, k) => { if (r >= t[1]) i = k; }); return i === 8 ? "Challenger" : TIERS[i][0] + " " + ["IV", "III", "II", "I"][Math.min(3, Math.floor((r - TIERS[i][1]) / 12.5))]; };
+const ladderOf = n => { const x = ladderRow(n); return x ? `${tierOf(x.r)} · prac rating ${x.r}${x.w != null ? ` · ${x.w}–${x.l}` : ""}` : null; };
 const bar = (v, max, w = 20) => { const f = Math.max(0, Math.min(w, Math.round(v / max * w))); return "█".repeat(f) + "░".repeat(w - f); };
 
 function parse(html) {
@@ -57,7 +67,9 @@ async function hook(method, url, body) {
   if (!P.count) return log("no sign-ups found on the page");
   let S = {}; try { S = JSON.parse(fs.readFileSync(STATE, "utf8")); } catch (e) {}
   const prev = new Set((S.names || []).map(n => n.toLowerCase()));
-  const fresh = S.names ? P.names.filter(x => !prev.has(x.n.toLowerCase())).map(x => x.n) : [];
+  // new sign-ups: only real pilot links (/pilots/<id>) count, and a sudden flood means the page parse broke, so it's skipped
+  let fresh = S.names ? P.names.filter(x => x.id && !prev.has(x.n.toLowerCase())).map(x => x.n) : [];
+  if (fresh.length > 15 && S.count != null && P.count - S.count < fresh.length) { log("too many new names at once, parse looks wrong:", fresh.length); fresh = []; }
   const J = { at: new Date().toISOString(), count: P.count, captains: P.captains, goal: GOAL, teams: TEAMS, names: P.names, src: SRC };
   if (!DRY) fs.writeFileSync(OUT, JSON.stringify(J));
   log(`${P.count} signed up, ${P.captains} captains, ${P.names.length} names parsed${fresh.length ? ", new: " + fresh.join(", ") : ""}`);
@@ -87,8 +99,34 @@ async function hook(method, url, body) {
   for (let v = STEP; v <= P.count; v += STEP) if (!S.done.includes("p" + v) && S.count != null) { S.done.push("p" + v); if (v > (S.count || 0)) ms.push(v === GOAL ? `🎉 **${v} pilots signed up – goal reached!** Keep them coming.` : v > GOAL ? `🎉 **${v} pilots signed up!** ${v - GOAL} over the goal.` : `📣 **${v} pilots signed up!** ${(v / TEAMS).toFixed(1)} per squad with ${TEAMS} squads · ${GOAL - v} to go.`); }
     else if (S.count == null) S.done.includes("p" + v) || S.done.push("p" + v);
   if (S.captains != null && P.captains > S.captains) ms.push(`🏆 **${P.captains} pilots willing to captain** · league ops and the council pick the captains for ${TEAMS}+ squads${capsNeed ? ` · more candidates welcome: tick "captain" when you sign up` : ""}`);
-  if (fresh.length && ms.length) ms.push(`Welcome aboard: ${fresh.map(md).join(", ")}`);
   if (ms.length) await hook("POST", base, { username: "Playbook", allowed_mentions: { parse: [] }, content: ms.join("\n") + `\n${SRC}` });
+  // every new sign-up: one short post per run, with each pilot's prac rank linked to their Playbook card
+  if (fresh.length) {
+    const lines = fresh.map(n => { const l = ladderOf(n); return `**[${md(n)}](${SITE}#player/${encodeURIComponent(n)})**${l ? ` · ${l}` : " · new to the prac ladder"}`; });
+    await hook("POST", base, { username: "Playbook", allowed_mentions: { parse: [] }, embeds: [{ color: 0x3ad17a,
+      title: `🆕 ${fresh.length === 1 ? "New sign-up" : fresh.length + " new sign-ups"} · ${P.count} / ${GOAL}`, url: SRC,
+      description: lines.join("\n") + `\n\n${P.count < GOAL ? `${GOAL - P.count} more to reach the goal · ` : ""}[Sign up on ssrl.gg](${SRC})\n-# [playbook.ssrl.gg](${SITE}#signups)` }] });
+    log("new sign-ups posted:", fresh.join(", "));
+  }
+  // weekly report: Mondays after 09 UTC, where we are against the goal, captains and the draft date
+  const now = new Date(), wk = isoWeek(now);
+  if (!S.wk) S.wk = { id: wk, count: P.count, names: P.names.map(x => x.n) };
+  if (S.wk.id !== wk && now.getUTCDay() === 1 && now.getUTCHours() >= 9) {
+    const was = new Set(S.wk.names.map(n => n.toLowerCase())), added = P.names.filter(x => !was.has(x.n.toLowerCase())).map(x => x.n), gain = P.count - S.wk.count;
+    const days = Math.ceil((DRAFT - now) / 864e5), weeksLeft = Math.max(1, days / 7), need = Math.max(0, GOAL - P.count), pace = need ? Math.ceil(need / weeksLeft) : 0;
+    const top = P.names.map(x => ({ n: x.n, l: ladderRow(x.n) })).filter(x => x.l).sort((a, b) => b.l.r - a.l.r).slice(0, 5);
+    await hook("POST", base, { username: "Playbook", allowed_mentions: { parse: [] }, embeds: [{ color: 0xffd400, url: SRC,
+      title: `📋 Sign-ups this week: ${P.count} / ${GOAL} (${gain >= 0 ? "+" : ""}${gain})`,
+      description: [`\`${bar(P.count, GOAL)}\` **${Math.round(P.count / GOAL * 100)}%**`,
+        `🆕 **New this week (${added.length}):** ${added.length ? added.map(md).join(", ") : "nobody yet, bring a friend!"}`,
+        `🏆 **Willing to captain:** ${P.captains} · ${capsNeed ? `at least ${capsNeed} more candidates wanted for ${TEAMS} squads` : `enough for ${TEAMS} squads, the council picks`}`,
+        `👥 **${perSq} pilots per squad** at ${TEAMS} squads`,
+        days > 0 ? `🗓 **Draft in ${days} days** (Fri 15 Jan, 8 PM ET)${need ? ` · ${pace} sign-ups a week gets us to ${GOAL}` : ""}` : "",
+        top.length ? `⭐ **Highest prac ratings signed up:** ${top.map(x => `${md(x.n)} ${x.l.r}`).join(" · ")}` : "",
+        "", `👉 [Sign up on ssrl.gg](${SRC})`, `-# [playbook.ssrl.gg](${SITE}#signups) · weekly sign-up report`].filter(x => x !== "").join("\n") }] });
+    log("weekly report posted");
+    S.wk = { id: wk, count: P.count, names: P.names.map(x => x.n) };
+  }
   S.names = P.names.map(x => x.n); S.count = P.count; S.captains = P.captains;
   fs.writeFileSync(STATE, JSON.stringify(S));
 })().catch(e => { console.error("signups failed:", e.message); process.exitCode = 1; });
