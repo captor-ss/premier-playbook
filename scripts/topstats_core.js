@@ -1,0 +1,71 @@
+/* Top stats: one set of formulas for the Playbook's Home panel and page AND the Discord posts.
+   The site embeds this exact file (round 128 is built from it), so both always show the same numbers.
+   Input: prac games (prac.json pracMatches), the alias map, the ladder (pracAll) and today's date (YYYY-MM-DD).
+   Prac row: [pilot, team, K, D, A, forcedRepels, dealt_k, taken_k, eff, lethal_k, gun%, bomb%, wastedRepels,
+              "m:ss", ratingAfter, ratingChange, soloKills, wastedRockets] */
+function TS_compute(games, opt) {
+  opt = opt || {};
+  const AL = {}; Object.entries(opt.aliases || {}).forEach(([k, v]) => AL[k.toLowerCase()] = v);
+  const nameOf = n => AL[String(n).toLowerCase()] || n, keyOf = n => String(nameOf(n)).toLowerCase();
+  const mins = r => { const [a, b] = String(r[13] || "0:0").split(":").map(Number); return (a || 0) + (b || 0) / 60; };
+  const day = d => Date.parse(d + "T12:00:00Z"), today = opt.today || new Date().toISOString().slice(0, 10);
+  const ago = d => Math.round((day(today) - day(d)) / 864e5);
+  const WIN = opt.days || 30, MIN_G = opt.minGames || 10, UD_MIN = opt.udMin || 10;
+  const TIERS = [["Iron", 0], ["Bronze", 100], ["Silver", 150], ["Gold", 200], ["Platinum", 250], ["Diamond", 300], ["Master", 350], ["Grandmaster", 400], ["Challenger", 450]];
+  const DIV = ["IV", "III", "II", "I"];
+  const tier = r => { if (r == null) return null; let i = 0; TIERS.forEach((t, k) => { if (r >= t[1]) i = k; });
+    if (i === TIERS.length - 1) return TIERS[i][0]; return TIERS[i][0] + " " + DIV[Math.min(3, Math.floor((r - TIERS[i][1]) / 12.5))]; };
+  const G = games.slice().sort((a, b) => a.id - b.id), names = {}, idx = {};
+  G.forEach(m => (m.P || []).forEach(r => { if (mins(r) < 5) return; const k = keyOf(r[0]); names[k] = nameOf(r[0]); (idx[k] = idx[k] || []).push({ m, r, won: m.win === r[1] }); }));
+
+  // per-pilot totals over the window (last WIN days)
+  const agg = L => { const o = { g: 0, w: 0, k: 0, d: 0, a: 0, min: 0, fr: 0, dd: 0, gun: 0, gunN: 0, bomb: 0, bombN: 0, leth: 0 };
+    L.forEach(({ r, won }) => { o.g++; o.w += won ? 1 : 0; o.k += r[2]; o.d += r[3]; o.a += r[4]; o.min += mins(r); o.fr += r[5] || 0; o.dd += r[6] || 0; o.leth += r[9] || 0;
+      if (r[10] != null) { o.gun += r[10]; o.gunN++; } if (r[11] != null) { o.bomb += r[11]; o.bombN++; } });
+    return { ...o, k10: o.k / o.min * 10, d10: o.d / o.min * 10, a10: o.a / o.min * 10, fr10: o.fr / o.min * 10, dd10: o.dd / o.min * 10,
+      gun: o.gunN ? o.gun / o.gunN : null, bomb: o.bombN ? o.bomb / o.bombN : null, wp: o.w / o.g * 100, kad: (o.k + o.a) / Math.max(1, o.d) }; };
+  const recent = Object.entries(idx).map(([k, L]) => ({ k, n: names[k], ...agg(L.filter(x => ago(x.m.date) < WIN)) })).filter(o => o.g >= MIN_G);
+
+  // underdog: team rating before the game = rating after − change, averaged over the team; gap = own team − other team
+  const pre = m => { const t = { A: [], B: [] }; for (const r of m.P || []) { if (r[14] == null || r[15] == null) return null; t[r[1]].push(r[14] - r[15]); }
+    if (!t.A.length || !t.B.length) return null; const av = a => a.reduce((s, x) => s + x, 0) / a.length; return { A: av(t.A), B: av(t.B) }; };
+  const preC = new Map(); const gap = (m, side) => { if (!preC.has(m.id)) preC.set(m.id, pre(m)); const p = preC.get(m.id); return p ? p[side] - p[side === "A" ? "B" : "A"] : null; };
+  const wilson = (w, n) => { if (!n) return 0; const z = 1.96, p = w / n; return (p + z * z / (2 * n) - z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / (1 + z * z / n); };
+  const underdog = th => Object.entries(idx).map(([k, L]) => { const U = L.filter(x => { const v = gap(x.m, x.r[1]); return v != null && v <= -th; });
+    const w = U.filter(x => x.won).length; return { k, n: names[k], w, g: U.length, wp: U.length ? w / U.length * 100 : 0, lb: wilson(w, U.length) * 100 }; })
+    .filter(o => o.g >= UD_MIN).sort((a, b) => b.lb - a.lb || b.g - a.g);
+
+  // most improved: last 14 days vs the 14 before, average change over eight skills in units of the field's spread
+  const SK = [["fin", 0], ["ast", 0], ["surv", 1], ["dmg", 0], ["leth", 0], ["press", 0], ["gun", 0], ["bomb", 0]];
+  const skill = (R, s) => { const mn = R.reduce((a, r) => a + mins(r), 0); if (mn < 5) return null; const S = i => R.reduce((a, r) => a + (+r[i] || 0), 0), per = v => v / mn * 10;
+    const avg = i => { const v = R.map(r => r[i]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    switch (s) { case "fin": return per(S(2)); case "ast": return per(S(4)); case "surv": return per(S(3)); case "dmg": return per(S(6)); case "press": return per(S(5));
+      case "leth": { const d = S(6); return d ? S(9) / d * 100 : null; } case "gun": return avg(10); case "bomb": return avg(11); } return null; };
+  const IP = []; Object.entries(idx).forEach(([k, L]) => { const A = L.filter(x => ago(x.m.date) < 14), B = L.filter(x => { const d = ago(x.m.date); return d >= 14 && d < 28; });
+    if (A.length < 5 || B.length < 5) return; IP.push({ k, n: names[k], gA: A.length, gB: B.length, a: SK.map(s => skill(A.map(x => x.r), s[0])), b: SK.map(s => skill(B.map(x => x.r), s[0])),
+      rc: Math.round(A.reduce((s, x) => s + (x.r[15] || 0), 0)) }); });
+  const sd = SK.map((s, i) => { const v = IP.map(p => p.b[i]).filter(x => x != null), m = v.reduce((a, b) => a + b, 0) / Math.max(1, v.length);
+    return Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / Math.max(1, v.length - 1)) || 1; });
+  IP.forEach(p => { const z = SK.map((s, i) => p.a[i] == null || p.b[i] == null ? null : (p.a[i] - p.b[i]) / sd[i] * (s[1] ? -1 : 1)).filter(x => x != null);
+    p.prog = z.length ? z.reduce((a, b) => a + b, 0) / z.length : 0; });
+  IP.sort((a, b) => b.prog - a.prog);
+
+  const top = (L, f, low) => L.filter(o => o[f] != null && isFinite(o[f])).sort((a, b) => low ? a[f] - b[f] : b[f] - a[f]);
+  const f1 = v => v.toFixed(1), f0 = v => Math.round(v);
+  const ladder = (opt.ladder || []).filter(x => x.r != null).slice().sort((a, b) => b.r - a.r);
+  const C = [
+    { id: "ladder", e: "🏆", t: "Prac ladder", sub: "rating now", rows: ladder.map(x => ({ n: x.p, v: String(x.r), x: tier(x.r) + ` · ${x.w}–${x.l}` })) },
+    { id: "improved", e: "📈", t: "Most improved", sub: "last 14 days vs the 14 before", rows: IP.filter(p => p.prog > 0).map(p => ({ n: p.n, v: "+" + p.prog.toFixed(2), x: `${p.gB} → ${p.gA} pracs · rating ${p.rc >= 0 ? "+" : ""}${p.rc}` })) },
+    { id: "underdog", e: "🐺", t: "Underdog win rate", sub: `team rated ${opt.udTh || 30}+ lower before the game · ${UD_MIN}+ games · ranked by a sample-size-safe score`,
+      rows: underdog(opt.udTh || 30).map(o => ({ n: o.n, v: f0(o.wp) + "%", x: `${o.w}–${o.g - o.w} in ${o.g} games` })) },
+    { id: "dmg", e: "💥", t: "Damage per 10 min", sub: `last ${WIN} days · ${MIN_G}+ pracs`, rows: top(recent, "dd10").map(o => ({ n: o.n, v: f1(o.dd10) + "k", x: `${o.g} pracs` })) },
+    { id: "kad", e: "⚔️", t: "Kills + assists per death", sub: `last ${WIN} days · ${MIN_G}+ pracs`, rows: top(recent, "kad").map(o => ({ n: o.n, v: o.kad.toFixed(2), x: `${o.k}/${o.d}/${o.a} K/D/A` })) },
+    { id: "win", e: "✅", t: "Win rate", sub: `last ${WIN} days · ${MIN_G}+ pracs`, rows: top(recent, "wp").map(o => ({ n: o.n, v: f0(o.wp) + "%", x: `${o.w}–${o.g - o.w}` })) },
+    { id: "gun", e: "🎯", t: "Gun accuracy", sub: `last ${WIN} days · ${MIN_G}+ pracs`, rows: top(recent, "gun").map(o => ({ n: o.n, v: f1(o.gun) + "%", x: `${o.g} pracs` })) },
+    { id: "press", e: "🛡", t: "Forced repels per 10 min", sub: `last ${WIN} days · ${MIN_G}+ pracs`, rows: top(recent, "fr10").map(o => ({ n: o.n, v: o.fr10.toFixed(2), x: `${f1(o.fr)} repel credit` })) },
+    { id: "surv", e: "🧱", t: "Fewest deaths per 10 min", sub: `last ${WIN} days · ${MIN_G}+ pracs`, rows: top(recent, "d10", 1).map(o => ({ n: o.n, v: o.d10.toFixed(2), x: `${o.d} deaths in ${f0(o.min)} min` })) }
+  ];
+  C.forEach(c => c.rows.forEach((r, i) => r.rank = i + 1));
+  return { today, cats: C, underdog, tier };
+}
+if (typeof module !== "undefined") module.exports = { TS_compute };
