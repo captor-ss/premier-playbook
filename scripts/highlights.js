@@ -32,6 +32,7 @@
          DRY=1            log only, and do not save the state (for testing)
          NOW=<ISO time>   pretend it is this moment (for testing)
    No dependencies: Node 18+ (built-in fetch). */
+const { linkify } = require("./discord_link.js");
 const fs = require("fs"), path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 const PRAC = path.join(ROOT, "prac.json"), DATA = path.join(ROOT, "data.json"), STATE = path.join(ROOT, "highlights_state.json");
@@ -258,7 +259,7 @@ function main() {
   if (recap) embeds.push({ title: recap.title, url: SITE + "#prac", description: recap.text, color: 0x5b9bff });
   embeds[embeds.length - 1].footer = { text: "playbook.ssrl.gg" };
   const body = { username: "Playbook", allowed_mentions: { parse: [] }, embeds };
-  return fetch(HOOK, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) })
+  return fetch(HOOK, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(linkify(body)), signal: AbortSignal.timeout(20000) })
     .then(r => { if (!r.ok) throw new Error("Discord answered " + r.status); save(); log("posted", lines.length, "line(s)" + (recap ? " and the daily recap" : "")); })
     .catch(e => { console.error("highlights: post failed, will retry next round:", e.message); process.exitCode = 1; });
 }

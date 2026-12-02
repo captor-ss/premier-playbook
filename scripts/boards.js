@@ -9,6 +9,7 @@
    Env: LEVELS_WEBHOOK · ACHIEVEMENTS_WEBHOOK · UNLOCKS_WEBHOOK (feed; empty = off) · UNLOCKS_ALL=1 also milestone achievements
         BOARDS_FORCE=1 redraw now · SITE_URL (default https://playbook.ssrl.gg/) · DRY=1 print only · CHROME_PATH
    State: boards_state.json {levels:{ids,hash}, ach:{ids,hash}, seen:{pilot:[ids]}} */
+const { linkify } = require("./discord_link.js");
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
 const ROOT = path.resolve(__dirname, ".."), ST = path.join(ROOT, "boards_state.json");
 const SITE = process.env.SITE_URL || "https://playbook.ssrl.gg/", LINK = SITE.replace(/\/$/, "");
@@ -55,7 +56,7 @@ function chunked(title, color, lines, extra) { const E = []; let buf = [];
   if (extra && E.length) E[E.length - 1].footer = { text: extra }; return E; }
 
 async function call(method, url, body) {
-  const r = await fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+  const r = await fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(linkify(body)), signal: AbortSignal.timeout(20000) });
   if (r.status === 429) { const j = await r.json().catch(() => ({})); await new Promise(f => setTimeout(f, ((j.retry_after || 2) + 0.5) * 1000)); return call(method, url, body); }
   if (!r.ok) throw new Error(method + " " + r.status + " " + (await r.text()).slice(0, 200)); return r.status === 204 ? {} : r.json(); }
 async function board(name, hook, S, embeds) {

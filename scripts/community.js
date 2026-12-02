@@ -9,6 +9,7 @@
    Runs every round in population.yml. State: community_state.json. A section without its webhook only
    logs. Env DRY=1 logs only and keeps the state, NOW=<ISO> pretends it is that time, FORCE=<section>
    (revival|missing|log|feature|prime) runs that weekly section now. Node 18+, no dependencies. */
+const { linkify } = require("./discord_link.js");
 const fs = require("fs"), path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 const PRAC = path.join(ROOT, "prac.json"), DATA = path.join(ROOT, "data.json"), STATE = path.join(ROOT, "community_state.json");
@@ -72,7 +73,7 @@ async function send(where, embed, ping) {
   log(`[${where}]`, embed.title, ids.length ? `(ping ${ids.length})` : ""); String(embed.description || "").split("\n").forEach(l => log("   ", l));
   if (!H || DRY) { log(`   (${H ? "dry run" : "no webhook for " + where}: logged only)`); return !DRY; }
   const r = await fetch(H, { method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(20000),
-    body: JSON.stringify({ username: "Playbook", allowed_mentions: { parse: [], users: ids }, ...(ids.length ? { content: ids.map(i => `<@${i}>`).join(" ") } : {}), embeds: [{ color: 0xffd400, footer: { text: "playbook.ssrl.gg" }, ...embed }] }) });
+    body: JSON.stringify(linkify({ username: "Playbook", allowed_mentions: { parse: [], users: ids }, ...(ids.length ? { content: ids.map(i => `<@${i}>`).join(" ") } : {}), embeds: [{ color: 0xffd400, footer: { text: "playbook.ssrl.gg" }, ...embed }] })) });
   if (!r.ok) throw new Error(where + ": Discord answered " + r.status);
   return true;
 }

@@ -13,6 +13,7 @@
          FORCE=1              post now even if today's board was already posted
          NOW=<ISO time>       pretend it is this moment (for testing)
    No dependencies: Node 18+ (built-in fetch). */
+const { linkify } = require("./discord_link.js");
 const fs = require("fs"), path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 const PRAC = path.join(ROOT, "prac.json"), STATE = path.join(ROOT, "leaderboard_state.json");
@@ -209,7 +210,7 @@ function main() {
     fs.writeFileSync(STATE, JSON.stringify(S));
   };
   if (!HOOK || DRY) { save(); return log(HOOK ? "dry run" : "no LEADERBOARD_WEBHOOK set: logged only"); }
-  return fetch(HOOK, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) })
+  return fetch(HOOK, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(linkify(body)), signal: AbortSignal.timeout(20000) })
     .then(r => { if (!r.ok) throw new Error("Discord answered " + r.status); save(); log("posted"); })
     .catch(e => { console.error("leaderboard: post failed, will retry next round:", e.message); process.exitCode = 1; });
 }

@@ -14,6 +14,7 @@
      DISCOBOT_CHANNEL_ID   id of the channel where "Match started" lines appear
      PREVIEW_WEBHOOK       webhook URL of the channel that gets the previews
    No dependencies: Node 18+ (built-in fetch). Nothing is written to the repo. */
+const { linkify } = require("./discord_link.js");
 const fs = require("fs"), path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 const SITE = "https://playbook.ssrl.gg/";
@@ -139,7 +140,7 @@ async function dget(p) {
 const textOf = m => [m.content, ...(m.embeds || []).flatMap(e => [e.title, e.description, ...(e.fields || []).flatMap(f => [f.name, f.value])])].filter(Boolean).join("\n");
 async function post(embed, hook, extra) {
   const body = { username: "Playbook", allowed_mentions: { parse: [] }, ...(extra || {}), embeds: [{ url: SITE + "#prac", color: 0x5b9bff, footer: { text: "playbook.ssrl.gg · win chance from prac ratings" }, ...embed }] };
-  const r = await fetch(hook || HOOK, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+  const r = await fetch(hook || HOOK, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(linkify(body)), signal: AbortSignal.timeout(20000) });
   if (!r.ok) throw new Error("webhook answered " + r.status);
 }
 

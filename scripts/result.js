@@ -12,6 +12,7 @@
    Env:  PREVIEW_WEBHOOK  webhook of #prac-preview. Without it the post is only logged.
          DRY=1            log only, state not saved
    No dependencies: Node 18+. */
+const { linkify } = require("./discord_link.js");
 const fs = require("fs"), path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 const PRAC = path.join(ROOT, "prac.json"), DATA = path.join(ROOT, "data.json"), STATE = path.join(ROOT, "result_state.json");
@@ -141,7 +142,7 @@ function main() {
   const embeds = fresh.map(m => embed(m, AL, (P.pracFeed || {})[String(m.id)]));
   embeds.forEach(e => { log("##", e.title); e.description.split("\n").forEach(l => log("  ", l)); });
   if (!HOOK || DRY) { save(); return log(HOOK ? "dry run" : "no PREVIEW_WEBHOOK: logged only"); }
-  return fetch(HOOK, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "Playbook", allowed_mentions: { parse: [] }, embeds }), signal: AbortSignal.timeout(20000) })
+  return fetch(HOOK, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(linkify({ username: "Playbook", allowed_mentions: { parse: [] }, embeds })), signal: AbortSignal.timeout(20000) })
     .then(r => { if (!r.ok) throw new Error("Discord answered " + r.status); save(); log("posted", embeds.length); })
     .catch(e => { console.error("result: post failed, will retry:", e.message); process.exitCode = 1; });
 }

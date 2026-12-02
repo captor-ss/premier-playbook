@@ -4,6 +4,7 @@
    Env: TOPSTATS_WEBHOOK (channel webhook, secret) · TOPSTATS_HOUR (UTC hour to refresh, default 9)
         TOPSTATS_FORCE=1 refresh now · TOPSTATS_NEW=1 post a fresh message (old one is left as it is) · DRY=1 print only
    State: topstats_state.json {msg, day}. */
+const { linkify } = require("./discord_link.js");
 const fs = require("fs"), path = require("path");
 const ROOT = path.resolve(__dirname, ".."), ST = path.join(ROOT, "topstats_state.json");
 const { TS_compute } = require("./topstats_core.js");
@@ -34,7 +35,7 @@ const rd = f => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, f), "u
   embeds.forEach(e => { const l = JSON.stringify(e).length; if (cur.length && (cur.length === 10 || len + l > 5500)) { parts.push(cur); cur = []; len = 0; } cur.push(e); len += l; });
   if (cur.length) parts.push(cur);
   if (DRY) { embeds.forEach(e => console.log("\n" + e.title + "\n" + e.description)); log("messages", parts.length, parts.map(p => p.length + " embeds")); return; }
-  const call = async (method, url, b) => { const r = await fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(b), signal: AbortSignal.timeout(20000) });
+  const call = async (method, url, b) => { const r = await fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(linkify(b)), signal: AbortSignal.timeout(20000) });
     if (!r.ok) throw new Error(method + " " + r.status + " " + (await r.text()).slice(0, 200)); return r.status === 204 ? {} : r.json(); };
   const base = HOOK.split("?")[0];
   let ids = S.msgs || (S.msg ? [S.msg] : []);
