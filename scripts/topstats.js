@@ -28,15 +28,23 @@ const rd = f => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, f), "u
   }));
   embeds[embeds.length - 1].footer = { text: `Updated ${hki} · full rankings on the Playbook` };
   embeds[0].description = `[Full rankings for every category →](${SITE})\n` + embeds[0].description;
-  const body = { username: "Playbook", allowed_mentions: { parse: [] }, embeds };
-  const size = JSON.stringify(embeds).length;
-  if (DRY) { embeds.forEach(e => console.log("\n" + e.title + "\n" + e.description)); log("payload", size, "chars"); return; }
+  // Discord: at most 10 embeds and 6000 characters per message, so the board is split over as many messages as it needs
+  const parts = []; let cur = [], len = 0;
+  embeds.forEach(e => { const l = JSON.stringify(e).length; if (cur.length && (cur.length === 10 || len + l > 5500)) { parts.push(cur); cur = []; len = 0; } cur.push(e); len += l; });
+  if (cur.length) parts.push(cur);
+  if (DRY) { embeds.forEach(e => console.log("\n" + e.title + "\n" + e.description)); log("messages", parts.length, parts.map(p => p.length + " embeds")); return; }
   const call = async (method, url, b) => { const r = await fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(b), signal: AbortSignal.timeout(20000) });
     if (!r.ok) throw new Error(method + " " + r.status + " " + (await r.text()).slice(0, 200)); return r.status === 204 ? {} : r.json(); };
-  const base = HOOK.split("?")[0], post = async () => { const m = await call("POST", base + "?wait=true", body); S.msg = m.id; log("posted", m.id); };
+  const base = HOOK.split("?")[0];
+  let ids = S.msgs || (S.msg ? [S.msg] : []);
+  // a new message can only go below the old ones, so when the board needs more messages than before it is posted fresh
+  if (process.env.TOPSTATS_NEW === "1" || ids.length !== parts.length) ids = [];
   try {
-    if (!S.msg || process.env.TOPSTATS_NEW === "1") await post();
-    else { try { await call("PATCH", `${base}/messages/${S.msg}`, { embeds }); log("updated", S.msg); } catch (e) { if (/404/.test(e.message)) await post(); else throw e; } }
-    S.day = day; fs.writeFileSync(ST, JSON.stringify(S));
+    for (let i = 0; i < parts.length; i++) {
+      const body = { username: "Playbook", allowed_mentions: { parse: [] }, embeds: parts[i] };
+      if (ids[i]) { try { await call("PATCH", `${base}/messages/${ids[i]}`, { embeds: parts[i] }); log("updated", ids[i]); continue; } catch (e) { if (!/404/.test(e.message)) throw e; } }
+      const m = await call("POST", base + "?wait=true", body); ids[i] = m.id; log("posted", m.id);
+    }
+    S.msgs = ids; delete S.msg; S.day = day; fs.writeFileSync(ST, JSON.stringify(S));
   } catch (e) { log("failed:", e.message); }
 })();

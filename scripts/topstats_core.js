@@ -31,9 +31,20 @@ function TS_compute(games, opt) {
     if (!t.A.length || !t.B.length) return null; const av = a => a.reduce((s, x) => s + x, 0) / a.length; return { A: av(t.A), B: av(t.B) }; };
   const preC = new Map(); const gap = (m, side) => { if (!preC.has(m.id)) preC.set(m.id, pre(m)); const p = preC.get(m.id); return p ? p[side] - p[side === "A" ? "B" : "A"] : null; };
   const wilson = (w, n) => { if (!n) return 0; const z = 1.96, p = w / n; return (p + z * z / (2 * n) - z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / (1 + z * z / n); };
-  const underdog = th => Object.entries(idx).map(([k, L]) => { const U = L.filter(x => { const v = gap(x.m, x.r[1]); return v != null && v <= -th; });
-    const w = U.filter(x => x.won).length; return { k, n: names[k], w, g: U.length, wp: U.length ? w / U.length * 100 : 0, lb: wilson(w, U.length) * 100 }; })
+  // expected win chance from the pre-game rating gap (logistic, scale fitted on 1600+ logged pracs: 230 rating points)
+  const expP = g => 1 / (1 + Math.pow(10, -g / 230));
+  const tdmg = (m, side) => (m.P || []).filter(r => r[1] === side).reduce((a, r) => a + (r[6] || 0), 0);
+  const udGames = (L, th) => L.map(x => ({ ...x, gap: gap(x.m, x.r[1]) })).filter(x => x.gap != null && x.gap <= -th);
+  const udStat = (U) => { const w = U.filter(x => x.won).length, ex = U.reduce((a, x) => a + expP(x.gap), 0);
+    const sh = U.map(x => { const t = tdmg(x.m, x.r[1]); return t ? (x.r[6] || 0) / t : null; }).filter(v => v != null);
+    return { w, g: U.length, wp: U.length ? w / U.length * 100 : 0, lb: wilson(w, U.length) * 100, ex, wae: w - ex, share: sh.length ? sh.reduce((a, b) => a + b, 0) / sh.length * 100 : null }; };
+  const underdog = th => Object.entries(idx).map(([k, L]) => ({ k, n: names[k], ...udStat(udGames(L, th)) }))
     .filter(o => o.g >= UD_MIN).sort((a, b) => b.lb - a.lb || b.g - a.g);
+  // one pilot's underdog record: per threshold, the last 30 days against the time before, and the latest games
+  const player = n => { const k = keyOf(n), L = idx[k] || [];
+    const by = [10, 20, 30].map(th => ({ th, all: udStat(udGames(L, th)), now: udStat(udGames(L.filter(x => ago(x.m.date) < 30), th)), before: udStat(udGames(L.filter(x => ago(x.m.date) >= 30), th)) }));
+    const month = today.slice(0, 7), mon = udGames(L.filter(x => String(x.m.date).slice(0, 7) === month), 20);
+    return { k, n: names[k] || n, games: L.length, by, month: udStat(mon), recent: udGames(L, 10).slice(-8).reverse().map(x => ({ id: x.m.id, date: x.m.date, gap: Math.round(x.gap), won: x.won, exp: expP(x.gap), k: x.r[2], d: x.r[3], a: x.r[4], dmg: x.r[6] })) }; };
 
   // most improved: last 14 days vs the 14 before, average change over eight skills in units of the field's spread
   const SK = [["fin", 0], ["ast", 0], ["surv", 1], ["dmg", 0], ["leth", 0], ["press", 0], ["gun", 0], ["bomb", 0]];
@@ -58,6 +69,10 @@ function TS_compute(games, opt) {
     { id: "improved", e: "📈", t: "Most improved", sub: "last 14 days vs the 14 before", rows: IP.filter(p => p.prog > 0).map(p => ({ n: p.n, v: "+" + p.prog.toFixed(2), x: `${p.gB} → ${p.gA} pracs · rating ${p.rc >= 0 ? "+" : ""}${p.rc}` })) },
     { id: "underdog", e: "🐺", t: "Underdog win rate", sub: `team rated ${opt.udTh || 30}+ lower before the game · ${UD_MIN}+ games · ranked by a sample-size-safe score`,
       rows: underdog(opt.udTh || 30).map(o => ({ n: o.n, v: f0(o.wp) + "%", x: `${o.w}–${o.g - o.w} in ${o.g} games` })) },
+    { id: "odds", e: "🎲", t: "Against the odds", sub: `wins above expected when the team is rated ${opt.udTh || 30}+ lower · ${UD_MIN}+ games`,
+      rows: underdog(opt.udTh || 30).slice().sort((a, b) => b.wae - a.wae).map(o => ({ n: o.n, v: (o.wae >= 0 ? "+" : "") + o.wae.toFixed(1), x: `${o.w}–${o.g - o.w}, expected ${o.ex.toFixed(1)} wins` })) },
+    { id: "carry", e: "🏋️", t: "Carry share", sub: `share of the team's damage when rated ${opt.udTh || 30}+ lower · ${UD_MIN}+ games · 25% is an even share`,
+      rows: underdog(opt.udTh || 30).filter(o => o.share != null).sort((a, b) => b.share - a.share).map(o => ({ n: o.n, v: f0(o.share) + "%", x: `${o.g} underdog games · ${f0(o.wp)}% won` })) },
     { id: "dmg", e: "💥", t: "Damage per 10 min", sub: `last ${WIN} days · ${MIN_G}+ pracs`, rows: top(recent, "dd10").map(o => ({ n: o.n, v: f1(o.dd10) + "k", x: `${o.g} pracs` })) },
     { id: "kad", e: "⚔️", t: "Kills + assists per death", sub: `last ${WIN} days · ${MIN_G}+ pracs`, rows: top(recent, "kad").map(o => ({ n: o.n, v: o.kad.toFixed(2), x: `${o.k}/${o.d}/${o.a} K/D/A` })) },
     { id: "win", e: "✅", t: "Win rate", sub: `last ${WIN} days · ${MIN_G}+ pracs`, rows: top(recent, "wp").map(o => ({ n: o.n, v: f0(o.wp) + "%", x: `${o.w}–${o.g - o.w}` })) },
@@ -66,6 +81,6 @@ function TS_compute(games, opt) {
     { id: "surv", e: "🧱", t: "Fewest deaths per 10 min", sub: `last ${WIN} days · ${MIN_G}+ pracs`, rows: top(recent, "d10", 1).map(o => ({ n: o.n, v: o.d10.toFixed(2), x: `${o.d} deaths in ${f0(o.min)} min` })) }
   ];
   C.forEach(c => c.rows.forEach((r, i) => r.rank = i + 1));
-  return { today, cats: C, underdog, tier };
+  return { today, cats: C, underdog, player, expP, tier };
 }
 if (typeof module !== "undefined") module.exports = { TS_compute };
