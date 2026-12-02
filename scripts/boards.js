@@ -96,8 +96,12 @@ async function board(name, hook, S, embeds) {
   const byRare = kind => (a, b) => cnt(kind, a[0]).length - cnt(kind, b[0]).length;
   const ac = [{ title: "🏅 Playbook achievements", color: 0xffd400, url: LINK + "/#practice",
     description: `Every challenge and achievement the Playbook checks automatically from logged pracs, how many of the ${N} ladder pilots have it and who (first to unlock first). 💎 = rare (5% or fewer).\n[Your own on the Training camp page →](${LINK}/#practice)` }];
-  ac.push(...chunked("💀 Legendary challenges · rarest first", 0xff5c5c, V.LEG.slice().sort(byRare("leg")).map(a => line("leg", a))));
-  ac.push(...chunked("🎖 Achievements · rarest first", 0x3dd68c, V.ACH.slice().sort(byRare("ach")).map(a => line("ach", a))));
+  // earned ones rarest first; the ones nobody has yet go to one short list at the end
+  const got = (L, kind) => L.filter(a => cnt(kind, a[0]).length).sort(byRare(kind)), none = (L, kind) => L.filter(a => !cnt(kind, a[0]).length);
+  ac.push(...chunked("💀 Legendary challenges · rarest first", 0xff5c5c, got(V.LEG, "leg").map(a => line("leg", a))));
+  ac.push(...chunked("🎖 Achievements · rarest first", 0x3dd68c, got(V.ACH, "ach").map(a => line("ach", a))));
+  const locked = none(V.LEG, "leg").map(a => ["💀", a]).concat(none(V.ACH, "ach").map(a => ["🎖", a]));
+  if (locked.length) ac.push(...chunked(`🔒 Nobody has these yet · ${locked.length}`, 0x8a8f98, locked.map(([e, [, nm, txt, xp]]) => `${e} **${md(nm)}** · ${xp} XP · ${md(txt)}`)));
   ac[ac.length - 1].footer = { text: stamp };
   await board("ach", HOOK.ach, S, ac);
 
