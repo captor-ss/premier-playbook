@@ -61,6 +61,31 @@ function TS_compute(games, opt) {
     p.prog = z.length ? z.reduce((a, b) => a + b, 0) / z.length : 0; });
   IP.sort((a, b) => b.prog - a.prog);
 
+
+  // a pilot's timeline: weekly values per skill, a month ago against now, and milestones (ranks reached, 100th prac…)
+  const TL = [["rating", "Prac rating", 0, null], ["dmg", "Damage / 10 min", 0, "k"], ["fin", "Kills / 10 min", 0, ""], ["ast", "Assists / 10 min", 0, ""], ["surv", "Deaths / 10 min", 1, ""],
+    ["press", "Forced repels / 10 min", 0, ""], ["leth", "Lethal share", 0, "%"], ["gun", "Gun accuracy", 0, "%"], ["bomb", "Bomb accuracy", 0, "%"], ["win", "Win rate", 0, "%"]];
+  const tlVal = (L, id) => { if (!L.length) return null; if (id === "win") return L.filter(x => x.won).length / L.length * 100;
+    if (id === "rating") { const r = L.filter(x => x.r[14] != null); return r.length ? r[r.length - 1].r[14] : null; } return skill(L.map(x => x.r), id); };
+  const monday = d => { const t = new Date(d + "T12:00:00Z"), w = (t.getUTCDay() + 6) % 7; t.setUTCDate(t.getUTCDate() - w); return t.toISOString().slice(0, 10); };
+  const fieldSd = {}; TL.forEach(([id]) => { const v = Object.values(idx).map(L => { const R = L.filter(x => ago(x.m.date) < 60); return R.length >= 5 ? tlVal(R, id) : null; }).filter(x => x != null);
+    const m = v.reduce((a, b) => a + b, 0) / Math.max(1, v.length); fieldSd[id] = Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / Math.max(1, v.length - 1)) || 1; });
+  const timeline = n => { const k = keyOf(n), L = idx[k] || []; if (!L.length) return null;
+    const W = {}; L.forEach(x => (W[monday(x.m.date)] = W[monday(x.m.date)] || []).push(x));
+    const weeks = Object.keys(W).sort().map(w => ({ w, g: W[w].length, v: Object.fromEntries(TL.map(([id]) => [id, W[w].length >= 2 ? tlVal(W[w], id) : null])) }));
+    const now = L.filter(x => ago(x.m.date) < 30), then = L.filter(x => { const d = ago(x.m.date); return d >= 30 && d < 60; });
+    const cmp = TL.map(([id, label, low, unit]) => { const a = now.length >= 5 ? tlVal(now, id) : null, b = then.length >= 5 ? tlVal(then, id) : null;
+      const z = a == null || b == null ? null : (a - b) / fieldSd[id] * (low ? -1 : 1); return { id, label, unit, low, now: a, then: b, z, trend: z == null ? null : z > 0.25 ? "up" : z < -0.25 ? "down" : "flat" }; });
+    const ms = []; let best = -1, peak = null; const seen = new Set();
+    L.forEach((x, i) => { const r = x.r[14]; if (i + 1 === 1 || (i + 1) % 100 === 0) ms.push({ date: x.m.date, e: "🎮", t: i ? `${i + 1}th logged prac` : "First logged prac" });
+      if (r != null) { const ti = TIERS.reduce((a, t, j) => r >= t[1] ? j : a, 0); if (ti > best) { if (best >= 0) ms.push({ date: x.m.date, e: "⬆️", t: `Reached ${TIERS[ti][0]} (${r})` }); best = ti; }
+        if (peak == null || r > peak.r) peak = { r, date: x.m.date }; }
+      const g = gap(x.m, x.r[1]); if (x.won && g != null && g <= -30 && !seen.has("ud")) { seen.add("ud"); ms.push({ date: x.m.date, e: "🐺", t: `First win with the team rated 30+ lower (${Math.round(-g)})` }); }
+      if (x.r[2] >= 8 && !seen.has("k8")) { seen.add("k8"); ms.push({ date: x.m.date, e: "💥", t: `First 8+ kill prac (${x.r[2]} kills)` }); } });
+    if (peak) ms.push({ date: peak.date, e: "🏔", t: `Peak prac rating ${peak.r}` });
+    ms.sort((a, b) => a.date.localeCompare(b.date));
+    return { n: names[k], games: L.length, first: L[0].m.date, weeks, cmp, nNow: now.length, nThen: then.length, milestones: ms, skills: TL }; };
+
   const top = (L, f, low) => L.filter(o => o[f] != null && isFinite(o[f])).sort((a, b) => low ? a[f] - b[f] : b[f] - a[f]);
   const f1 = v => v.toFixed(1), f0 = v => Math.round(v);
   const ladder = (opt.ladder || []).filter(x => x.r != null).slice().sort((a, b) => b.r - a.r);
@@ -81,6 +106,6 @@ function TS_compute(games, opt) {
     { id: "surv", e: "🧱", t: "Fewest deaths per 10 min", sub: `last ${WIN} days · ${MIN_G}+ pracs`, rows: top(recent, "d10", 1).map(o => ({ n: o.n, v: o.d10.toFixed(2), x: `${o.d} deaths in ${f0(o.min)} min` })) }
   ];
   C.forEach(c => c.rows.forEach((r, i) => r.rank = i + 1));
-  return { today, cats: C, underdog, player, expP, tier };
+  return { today, cats: C, underdog, player, timeline, expP, tier };
 }
 if (typeof module !== "undefined") module.exports = { TS_compute };
