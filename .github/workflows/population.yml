@@ -34,7 +34,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 345
     steps:
+      # always start from the newest main, not the commit that queued this run: a run that waited behind another one
+      # would otherwise start from old state files and post the day's ladder and recap a second time
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
