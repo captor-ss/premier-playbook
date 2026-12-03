@@ -28,6 +28,7 @@ concurrency:
   cancel-in-progress: false
 permissions:
   contents: write
+  actions: write   # watchdog below restarts the Prac preview workflow when it isn't running
 jobs:
   update:
     runs-on: ubuntu-latest
@@ -54,6 +55,8 @@ jobs:
           PLAYBOOK_WEBHOOK: ${{ secrets.PLAYBOOK_WEBHOOK }}
           EVENTS_WEBHOOK: ${{ secrets.EVENTS_WEBHOOK }}
           TOPSTATS_WEBHOOK: ${{ secrets.TOPSTATS_WEBHOOK }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           LEVELS_WEBHOOK: ${{ secrets.LEVELS_WEBHOOK }}
           ACHIEVEMENTS_WEBHOOK: ${{ secrets.ACHIEVEMENTS_WEBHOOK }}
           UNLOCKS_WEBHOOK: ${{ secrets.UNLOCKS_WEBHOOK }}
@@ -78,6 +81,11 @@ jobs:
             if [ "$c" -eq 1 ] && [ "$BOARDS_NOW" = "true" ]; then BOARDS_FORCE=1 timeout 240 node scripts/boards.js || true; elif [ $((c % 12)) -eq 6 ]; then timeout 240 node scripts/boards.js || true; fi
             # ssrl.gg rules watch for the council (hourly)
             if [ $((c % 12)) -eq 2 ]; then timeout 90 node scripts/rules_watch.js || true; fi
+            # Watchdog: GitHub sometimes skips scheduled runs, so every 30 minutes start Prac preview if it isn't running or queued
+            if [ $((c % 6)) -eq 3 ]; then
+              n=$(timeout 30 gh run list --workflow preview.yml --limit 20 --json status --jq '[.[] | select(.status=="in_progress" or .status=="queued" or .status=="waiting" or .status=="pending")] | length' 2>/dev/null || echo "?")
+              if [ "$n" = "0" ]; then echo "watchdog: Prac preview not running, starting it"; timeout 30 gh workflow run preview.yml --ref main || echo "watchdog: start failed"; fi
+            fi
             # #player-revival, #playbook and #tournaments-events (state in community_state.json)
             timeout 90 node scripts/community.js || true
             msg=""
