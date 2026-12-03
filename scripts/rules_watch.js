@@ -36,6 +36,12 @@ function links(html) {
   return [...out];
 }
 
+// sign-ups moving is not a rules change: pilot names (alone or as a table row), "34 left", "Find 34 pilots", "Show all 34",
+// the prize pool counter. Names come from signups.json (written by signups.js) and the old state
+let PILOTS = new Set(); try { (JSON.parse(fs.readFileSync(path.join(ROOT, "signups.json"), "utf8")).names || []).forEach(x => PILOTS.add(String(x.n).toLowerCase())); } catch (e) {}
+const noise = x => { const t = x.replace(/\s*[–-]\s*$/, "").trim().toLowerCase();
+  return PILOTS.has(t) || /^\d+ left\b|^find \d+ pilots|^show all \d+|^\d+ pilots?$|prize pool \$|contribute on matcherino|^\$\d[\d,]* (of|raised)/i.test(x); };
+
 (async () => {
   const first = await get(START), pages = { [START]: lines(first) };
   for (const u of links(first).filter(u => u !== START).slice(0, MAX_PAGES)) { try { pages[u] = lines(await get(u)); } catch (e) { log("skip", u, e.message); } }
@@ -45,10 +51,11 @@ function links(html) {
   const ch = [];
   for (const [u, L] of Object.entries(pages)) {
     const old = S.pages[u]; if (!old) { ch.push({ u, add: L.slice(0, 5), del: [], isNew: true }); continue; }
-    const o = new Set(old), n = new Set(L), add = L.filter(x => !o.has(x)), del = old.filter(x => !n.has(x));
+    const o = new Set(old), n = new Set(L), add = L.filter(x => !o.has(x) && !noise(x)), del = old.filter(x => !n.has(x) && !noise(x));
     if (add.length || del.length) ch.push({ u, add, del });
   }
   for (const u of Object.keys(S.pages)) if (!pages[u]) ch.push({ u, add: [], del: ["(page no longer linked)"] });
+  for (let i = ch.length - 1; i >= 0; i--) if (!ch[i].isNew && !ch[i].add.length && !ch[i].del.length) ch.splice(i, 1);
   if (!ch.length) { save(); return log("no changes in", Object.keys(pages).length, "pages"); }
   const body = ch.map(c => [`**${c.isNew ? "🆕 New page" : "✏️ Changed"}:** ${c.u}`,
     ...c.add.slice(0, MAX_LINES).map(x => `+ ${md(x).slice(0, 180)}`), ...c.del.slice(0, MAX_LINES).map(x => `− ${md(x).slice(0, 180)}`),

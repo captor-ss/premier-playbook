@@ -68,8 +68,10 @@ async function hook(method, url, body) {
   let S = {}; try { S = JSON.parse(fs.readFileSync(STATE, "utf8")); } catch (e) {}
   const prev = new Set((S.names || []).map(n => n.toLowerCase()));
   // new sign-ups: only real pilot links (/pilots/<id>) count, and a sudden flood means the page parse broke, so it's skipped
-  let fresh = S.names ? P.names.filter(x => x.id && !prev.has(x.n.toLowerCase())).map(x => x.n) : [];
-  if (fresh.length > 15 && S.count != null && P.count - S.count < fresh.length) { log("too many new names at once, parse looks wrong:", fresh.length); fresh = []; }
+  // new sign-ups: names not seen before. The page's own count must go up by about as many, otherwise the parse picked up
+  // text that isn't a name (that's how "Season format, Full rules…" got posted once) and nothing is posted
+  let fresh = S.names ? P.names.filter(x => !prev.has(x.n.toLowerCase())).map(x => x.n) : [];
+  if (fresh.length && S.count != null && fresh.length > Math.max(0, P.count - S.count) + 2) { log("new names don't match the count change, skipped:", fresh.join(", ")); fresh = []; }
   const J = { at: new Date().toISOString(), count: P.count, captains: P.captains, goal: GOAL, teams: TEAMS, names: P.names, src: SRC };
   if (!DRY) fs.writeFileSync(OUT, JSON.stringify(J));
   log(`${P.count} signed up, ${P.captains} captains, ${P.names.length} names parsed${fresh.length ? ", new: " + fresh.join(", ") : ""}`);
