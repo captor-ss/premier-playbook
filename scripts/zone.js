@@ -6,6 +6,7 @@
       At most once every 2 h. Between 00:00 and 07:00 UTC not at all if a prac ended less than 30 min ago.
    3. Igniter (rule in zone_core.js): when the zone has been quiet for IGN_HOURS, one "🔥" message that is edited every
       ~45 min (quiet time, online now); when the Igniter prac is logged, a "⚡ Zone ignited" post and the 🔥 message closes.
+   4. "Zone right now" board: one message edited every 5 min when its numbers change.
    "Running" = a "Match started" line in #discobot in the last 35 min with no logged prac ending after it.
    Env: ZONE_STATUS_WEBHOOK · DISCORD_BOT_TOKEN + DISCOBOT_CHANNEL_ID (optional, for "running") · ZONE_TEST=1 one test post
         DRY=1 print only · NOW=<iso> pretend time (tests). State: zone_state.json (no post is ever sent twice). */
@@ -95,5 +96,36 @@ async function lastStartLine() {   // newest "Match started" in #discobot, or nu
     try { await post({ embeds: [{ color: 0xff9f43, title: "🔥 Pracs are starting: the first FULL prac is still the Igniter", description: `Double XP for all 8 pilots once a full game is logged${onl}.` }] }, "PATCH", S.ign.msg); } catch (e) {}
   }
   if (!S.ign.msg) S.ign.live = false;
+
+  // 4. "Zone right now" board: one message, edited when its numbers change (same figures as the Playbook's Home card, in UTC)
+  try {
+    const hU = new Date(NOW).getUTCHours(), dow = new Date(NOW).getUTCDay(), hourly = rd("pop/hourly.json", { h: [] }).h || [];
+    const T = G.map(g => { const e = Date.parse(String(g.at).replace(/Z$/, ":00Z")), [a, b] = String(g.dur || "0:0").split(":").map(Number), d = ((a || 0) * 60 + (b || 0)) * 1000; return { e, s: e - d, d }; })
+      .filter(x => isFinite(x.e) && x.d > 0 && x.d <= 36e5).sort((a, b) => a.s - b.s);
+    const onS = Array(24).fill(0), onN = Array(24).fill(0); hourly.forEach(([t, a]) => { const d = new Date((t + 1800) * 1000); if (d.getUTCDay() !== dow) return; onS[d.getUTCHours()] += a; onN[d.getUTCHours()]++; });
+    const on = onS.map((v, h) => onN[h] ? v / onN[h] : null);
+    let days = 1; if (T.length) { let n = 0; for (let t = T[0].s; t <= T[T.length - 1].s + 864e5; t += 864e5) if (new Date(t).getUTCDay() === dow) n++; days = Math.max(1, n); }
+    const pr = Array(24).fill(0); T.filter(x => new Date(x.s).getUTCDay() === dow).forEach(x => pr[new Date(x.s).getUTCHours()]++); const prD = pr.map(v => v / days);
+    const pm = Math.max(...prD, .01), om = Math.max(...on.map(v => v || 0), 1), busy = prD.map(v => v >= pm * .35);
+    const st = [...Array(24)].map((_, h) => busy[h] ? "busy" : [-2, -1, 1, 2].some(d => busy[(h + d + 24) % 24]) || (on[h] != null && on[h] >= om * .55) ? "grow" : "quiet");
+    const cnt = {}; T.forEach(x => cnt[x.e] = (cnt[x.e] || 0) + 1); const L = T.filter(x => cnt[x.e] === 1), GP = [];
+    for (let i = 1; i < L.length; i++) { const pe = Math.max(...L.slice(Math.max(0, i - 3), i).map(x => x.e)), g = (L[i].s - pe) / 6e4; if (g <= 360) GP.push({ g: Math.max(0, g), h: new Date(L[i].s).getUTCHours() }); }
+    const med = a => { const x = a.slice().sort((p, q) => p - q); return x.length ? x[Math.floor(x.length / 2)] : null; };
+    const wH = GP.filter(x => x.h === hU).map(x => x.g), wait = wH.length >= 3 ? med(wH) : GP.length >= 30 ? med(GP.map(x => x.g)) : null;
+    const todayN = G.filter(g => String(g.at).slice(0, 10) === new Date(NOW).toISOString().slice(0, 10)).length;
+    let nb = null; for (let i = 1; i < 24; i++) { const k = (hU + i) % 24; if (st[k] === "busy") { nb = [k, i]; break; } }
+    const hh = h => String(h).padStart(2, "0") + ":00", at = h => { const t = new Date(NOW); t.setUTCHours(h, 0, 0, 0); if (t < NOW) t.setUTCDate(t.getUTCDate() + 1); return t; };
+    const s0 = st[hU], tip = running ? "🎮 A prac is running right now." : s0 === "busy" ? "Pracs usually run now. Jump in." : s0 === "grow" ? "Close to prime time: a 2v2 bot game or a quick duel now often pulls more pilots in." : "Start a duel or 2v2 bot game, or post an event idea for this time.";
+    const lines = [`🟢 **${online ?? "–"}** pilots online now`, `📈 **${prD[hU].toFixed(1)}** pracs usually start in this hour`,
+      `⏱ **${wait != null ? Math.round(wait) + " min" : "–"}** usual wait for the next prac${wait != null ? (wH.length >= 3 ? " (at this hour)" : " (any hour)") : ""}`,
+      `🎮 **${todayN}** pracs played today (UTC)`,
+      nb ? `🔥 Next busy hour: **${hh(nb[0])} UTC** (${zoneTime(at(nb[0]), "America/New_York")} ET / ${zoneTime(at(nb[0]), "America/Los_Angeles")} PT), in ${nb[1]} h` : "🔥 Busy all day",
+      "", `**${s0 === "busy" ? "Busy hour" : s0 === "grow" ? "Hour to grow" : "Quiet hour"}** · ${tip}`,
+      quiet >= H && !running ? `⚡ **Igniter is armed:** the next full prac gives double XP.` : ""].filter(x => x !== "");
+    const body = { embeds: [{ color: s0 === "busy" ? 0x3dd68c : s0 === "grow" ? 0xffd400 : 0x5865f2, title: `📡 Zone right now · ${hh(hU)}–${hh((hU + 1) % 24)} UTC`, url: SITE + "#zone", description: lines.join("\n") + `\n-# [playbook.ssrl.gg](${SITE}#zone) · updates every 5 min` }] };
+    const sig = JSON.stringify(body); S.board = S.board || {};
+    if (!S.board.msg) { const m = await post(body); S.board = { msg: m.id, sig }; log("zone board posted"); }
+    else if (S.board.sig !== sig) { try { await post(body, "PATCH", S.board.msg); S.board.sig = sig; } catch (e) { if (/404/.test(e.message)) { const m = await post(body); S.board = { msg: m.id, sig }; } else throw e; } }
+  } catch (e) { log("board failed:", e.message); }
   save();
 })().catch(e => { console.error("zone failed:", e.message); process.exitCode = 1; });

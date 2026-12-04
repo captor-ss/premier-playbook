@@ -5,7 +5,7 @@
      #player-revival   (REVIVAL_WEBHOOK)  Sundays: pilots we have not seen in a while.
      #playbook         (PLAYBOOK_WEBHOOK) new lines in the live site's update log (checked hourly);
                                           Wednesdays: Playbook feature of the week.
-     #tournaments-events (EVENTS_WEBHOOK) Fridays: prac prime time, when to find a game.
+     #prac-highlights (DISCORD_WEBHOOK) Fridays: prac prime time, when to find a game (UTC).
    Runs every round in population.yml. State: community_state.json. A section without its webhook only
    logs. Env DRY=1 logs only and keeps the state, NOW=<ISO> pretends it is that time, FORCE=<section>
    (revival|missing|log|feature|prime) runs that weekly section now. Node 18+, no dependencies. */
@@ -16,7 +16,7 @@ const PRAC = path.join(ROOT, "prac.json"), DATA = path.join(ROOT, "data.json"), 
 const SITE = "https://playbook.ssrl.gg/";
 const DRY = process.env.DRY === "1", FORCE = process.env.FORCE || "";
 const NOW = process.env.NOW ? Date.parse(process.env.NOW) : Date.now();
-const HOOKS = { arrivals: process.env.WELCOME_WEBHOOK || process.env.REVIVAL_WEBHOOK, revival: process.env.REVIVAL_WEBHOOK, playbook: process.env.PLAYBOOK_WEBHOOK, events: process.env.EVENTS_WEBHOOK };
+const HOOKS = { arrivals: process.env.WELCOME_WEBHOOK || process.env.REVIVAL_WEBHOOK, revival: process.env.REVIVAL_WEBHOOK, playbook: process.env.PLAYBOOK_WEBHOOK, events: process.env.EVENTS_WEBHOOK, highlights: process.env.DISCORD_WEBHOOK };
 
 const BACK_DAYS = 21;                 // away this long, then a prac = welcome back
 const MISS_MIN = 30, MISS_FROM = 14, MISS_TO = 120, MISS_N = 10;   // missing pilots: pracs played, days away
@@ -150,27 +150,27 @@ async function main() {
     }
   } catch (e) { console.error("community feature:", e.message); }
 
-  // ---- #tournaments-events: prac prime time (Fridays) ----
+  // ---- #prac-highlights: prac prime time (Fridays, UTC) ----
   try {
     if (due(S, "prime", PRIME_DAY, PRIME_HOUR)) {
       const W = M.filter(m => NOW - Date.parse(m.at) <= 7 * 864e5 && m.at <= nowIso);
       if (W.length >= 10) {
         const pil = new Set(), byDay = {}, byH = {};
         W.forEach(m => { m.P.forEach(r => pil.add(key(r[0])));
-          const t = Date.parse(m.at), d = hki(t, { weekday: "long" }), h = +hki(t, { hour: "2-digit", hourCycle: "h23" });
+          const t = Date.parse(m.at), d = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long" }).format(t), h = new Date(t).getUTCHours();
           byDay[d] = (byDay[d] || 0) + 1; byH[h] = (byH[h] || 0) + 1; });
         const win = [...Array(24).keys()].map(h => ({ h, n: (byH[h] || 0) + (byH[(h + 1) % 24] || 0) })).sort((a, b) => b.n - a.n);
         const dd = Object.entries(byDay).sort((a, b) => b[1] - a[1]);
         const hh = h => String(h).padStart(2, "0") + ":00";
-        const et = h => { const t = new Date(NOW); t.setUTCHours(0, 0, 0, 0); const base = Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate(), h) - (+hki(NOW, { hour: "2-digit", hourCycle: "h23" }) - new Date(NOW).getUTCHours()) * 36e5;
-          return new Intl.DateTimeFormat("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(base)); };
+        const tz = (h, z) => { const t = new Date(NOW); t.setUTCHours(h, 0, 0, 0); return new Intl.DateTimeFormat("en-US", { timeZone: z, hour: "numeric", minute: "2-digit" }).format(t).replace(":00", ""); };
+        const et = h => `${tz(h, "America/New_York")} ET / ${tz(h, "America/Los_Angeles")} PT`;
         const quiet = win[win.length - 1];
         const L = [`**${W.length} pracs** this week with **${pil.size} different pilots**.`, "",
-          `🔥 Busiest time: **${hh(win[0].h)}–${hh((win[0].h + 2) % 24)}** Finnish time, ${et(win[0].h)} US Eastern (${win[0].n} pracs)`,
+          `🔥 Busiest time: **${hh(win[0].h)}–${hh((win[0].h + 2) % 24)}** UTC, ${et(win[0].h)} (${win[0].n} pracs)`,
           `📅 Busiest day: **${dd[0][0]}** (${dd[0][1]} pracs)${dd.length > 1 ? ` · quietest: ${dd[dd.length - 1][0]} (${dd[dd.length - 1][1]})` : ""}`,
-          `💤 Quietest: ${hh(quiet.h)}–${hh((quiet.h + 2) % 24)} (${quiet.n})`, "",
-          `Want a game this weekend? Show up around **${hh(win[0].h)}** Finnish time (${et(win[0].h)} US Eastern). All pracs: [Prac statistics](${SITE}#prac)`];
-        if (await send("events", { title: "Prac prime time", url: SITE + "#prac", description: L.join("\n") })) { S.prime = weekKey(NOW); dirty = true; }
+          `💤 Quietest: ${hh(quiet.h)}–${hh((quiet.h + 2) % 24)} UTC (${quiet.n})`, "",
+          `Want a game this weekend? Show up around **${hh(win[0].h)} UTC** (${et(win[0].h)}). All pracs: [Prac statistics](${SITE}#prac)`];
+        if (await send("highlights", { title: "Prac prime time", url: SITE + "#prac", description: L.join("\n") })) { S.prime = weekKey(NOW); dirty = true; }
       } else { S.prime = weekKey(NOW); dirty = true; }
     }
   } catch (e) { console.error("community prime time:", e.message); }
