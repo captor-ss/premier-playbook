@@ -2,13 +2,14 @@ name: Prac preview
 # Watches the #discobot channel and posts a preview of each prac that starts (scripts/preview.js).
 # One run watches for about 5.5 hours; the next scheduled run queues behind it, so the watch is close
 # to continuous. It also posts each game's result about 30 s after it ends (scripts/result.js). Needs three repository secrets: DISCORD_BOT_TOKEN, DISCOBOT_CHANNEL_ID, PREVIEW_WEBHOOK.
+# Prac betting (scripts/betting.js) also needs SUPABASE_URL, SUPABASE_SERVICE_KEY and BETTING_WEBHOOK (#betting).
 on:
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [".github/workflows/preview.yml", "scripts/preview.js", "scripts/result.js"]
+    paths: [".github/workflows/preview.yml", "scripts/preview.js", "scripts/result.js", "scripts/betting.js"]
 concurrency:
   group: prac-preview
   cancel-in-progress: false
@@ -36,4 +37,7 @@ jobs:
           WELCOME_WEBHOOK: ${{ secrets.WELCOME_WEBHOOK }}
           ALERT_WEBHOOK: ${{ secrets.ALERT_WEBHOOK }}
           ALERT_ROLE_ID: ${{ secrets.ALERT_ROLE_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          BETTING_WEBHOOK: ${{ secrets.BETTING_WEBHOOK }}
         run: node scripts/preview.js --loop 335
