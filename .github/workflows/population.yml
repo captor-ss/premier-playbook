@@ -79,7 +79,7 @@ jobs:
           TOPSTATS_NOW: ${{ github.event.inputs.topstats_now || 'false' }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          CREDITS_PILOTS: ${{ vars.CREDITS_PILOTS || 'Captor' }}
+          CREDITS_PILOTS: ${{ vars.CREDITS_PILOTS || 'all' }}
           CREDITS_NOW: ${{ github.event.inputs.credits_now || 'false' }}
         run: |
           git config user.name "Claude"
@@ -101,7 +101,7 @@ jobs:
             ZONE_TEST=0 timeout 40 node scripts/zone.js || true
             # Discord boards from the live Playbook: #challenger-levels, #achievements and the unlock feed (hourly, edited in place)
             if [ "$c" -eq 1 ] && [ "$BOARDS_NOW" = "true" ]; then BOARDS_FORCE=1 timeout 240 node scripts/boards.js || true; elif [ $((c % 12)) -eq 6 ]; then timeout 240 node scripts/boards.js || true; fi
-            # Credits → Supabase ledger (pilot test: CREDITS_PILOTS, default Captor), every 30 minutes; skipped until the secrets exist
+            # Credits → Supabase ledger (every ladder + signed-up pilot; CREDITS_PILOTS overrides) and Season Two entries/charge, every 30 minutes
             if { [ "$c" -eq 1 ] && [ "$CREDITS_NOW" = "true" ]; } || [ $((c % 6)) -eq 4 ]; then timeout 200 node scripts/credits_sync.js || true; fi
             # ssrl.gg rules watch for the council (hourly)
             if [ $((c % 12)) -eq 2 ]; then timeout 90 node scripts/rules_watch.js || true; fi
