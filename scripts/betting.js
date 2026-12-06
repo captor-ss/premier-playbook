@@ -96,15 +96,20 @@ function mem(id, na, nb, ka, kb, closes, p, opts) {
 
 async function open(mt, I, msg) {
   if (!on()) return; await load();
-  const s = await settings(); if (!s || !s.open) return;
+  let s = await settings(); if (!s || !s.open) return;
+  // unranked pilots (new players, aliases) count as the average of the ranked pilots in this prac; such markets get a lower cap
   const r = n => { const o = I.pl[I.key(n)]; return o && o.rating != null ? o.rating : null; };
-  const ra = mt.A.map(r), rb = mt.B.map(r); if (ra.some(v => v == null) || rb.some(v => v == null)) return log("no market: a pilot has no rating");
+  const unr = [...mt.A, ...mt.B].filter(n => r(n) == null), known = [...mt.A, ...mt.B].map(r).filter(v => v != null);
+  if (unr.length > (s.unrated_max != null ? +s.unrated_max : 3) || known.length < 2) return log("no market:", unr.length, "unranked pilots");
+  const fill = known.reduce((x, y) => x + y, 0) / known.length, rr = n => r(n) != null ? r(n) : fill;
+  const ra = mt.A.map(rr), rb = mt.B.map(rr);
   const av = L => L.reduce((x, y) => x + y, 0) / L.length, p = 1 / (1 + Math.pow(10, -(av(ra) - av(rb)) / (+s.rating_scale || 240)));
+  if (unr.length) s = { ...s, max_odds: Math.min(+s.max_odds || 6, +s.unrated_max_odds || 3), max_odds_props: Math.min(+s.max_odds_props || 25, 2 * (+s.unrated_max_odds || 3) + 4) };
   const t0 = Date.parse(msg.timestamp) || Date.now(), closeMs = t0 + (+s.close_s || 90) * 1000;
   if (closeMs - Date.now() < 15000) return log("no market: seen too late");
   const id = "prac-" + msg.id, O = options(mt, I, p, s), oa = O.find(o => o.key === "winner:A").odds, ob = O.find(o => o.key === "winner:B").odds;
   const ka = mt.A.map(n => I.key(n)), kb = mt.B.map(n => I.key(n));
-  const row = { id, queue: mt.queue, names_a: mt.A, names_b: mt.B, keys_a: ka, keys_b: kb, p_a: Math.round(p * 1000) / 1000, odds_a: oa, odds_b: ob, opened_at: new Date(t0).toISOString(), closes_at: new Date(closeMs).toISOString() };
+  const row = { id, queue: mt.queue, names_a: mt.A, names_b: mt.B, keys_a: ka, keys_b: kb, p_a: Math.round(p * 1000) / 1000, odds_a: oa, odds_b: ob, opened_at: new Date(t0).toISOString(), closes_at: new Date(closeMs).toISOString(), ...(unr.length ? { unrated: unr, max_stake: +s.unrated_max_stake || 100 } : {}) };
   try { await sb("POST", "bet_markets?on_conflict=id", row, "resolution=ignore-duplicates,return=minimal");
     await sb("POST", "bet_options?on_conflict=market_id,key", O.map(o => ({ market_id: id, ...o })), "resolution=ignore-duplicates,return=minimal"); } catch (e) { return log("open:", e.message); }
   B.open[id] = mem(id, mt.A, mt.B, ka, kb, closeMs, p, O);
@@ -118,6 +123,7 @@ async function open(mt, I, msg) {
       `⚡ [A 50](${q("winner:A", 50)}) · [A 100](${q("winner:A", 100)}) · [A 250](${q("winner:A", 250)})  |  [B 50](${q("winner:B", 50)}) · [B 100](${q("winner:B", 100)}) · [B 250](${q("winner:B", 250)})`, "",
       `⭐ **MVP:** ${top("mvp", 4)}`, `🎯 **Deciding kill:** ${top("dkill", 4)}`, ...(props.length ? [`🔥 **Streaks & tiers:** ${props.join(" · ")}`] : []),
       `📊 **Score:** [all scores and every pilot](${SITE}#betting)`, "",
+      ...(unr.length ? [`⚠️ **Unranked:** ${unr.map(md).join(", ")}: counted as an average pilot, so the odds are less sure. Max ${+s.unrated_max_stake || 100} per bet.`, ""] : []),
       `⏱ Closes at the **first kill** or <t:${Math.floor(closeMs / 1000)}:R>. Bets after the first kill are refunded. In the prac yourself? Only bets on your own side.`].join("\n").slice(0, 3900) });
 }
 const KILL = /^(.+?)\s+kb\s+(.+?)\s*\(\d+\s*dmg\)/i;
