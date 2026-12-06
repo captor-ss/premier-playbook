@@ -15,6 +15,7 @@
      PREVIEW_WEBHOOK       webhook URL of the channel that gets the previews
    No dependencies: Node 18+ (built-in fetch). Nothing is written to the repo. */
 const { linkify } = require("./discord_link.js");
+const BET = require("./betting.js");
 const fs = require("fs"), path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 const SITE = "https://playbook.ssrl.gg/";
@@ -24,7 +25,7 @@ const TOKEN = process.env.DISCORD_BOT_TOKEN || "", CHANNEL = process.env.DISCOBO
 const GUILD = process.env.GUILD_ID || "", WELCOME = process.env.WELCOME_WEBHOOK || "";
 const ALERT = process.env.ALERT_WEBHOOK || "", ALERT_ROLE = process.env.ALERT_ROLE_ID || "";
 
-const POLL_S = 20;            // seconds between looks at the channel
+const POLL_S = 10;            // seconds between looks at the channel (4 s while a betting market is open)
 const RESULT_S = 30;          // seconds between looks for finished games (result posts)
 const RESULT_TRIES = 30;
 const WELCOME_S = 60;         // seconds between looks for new server members
@@ -191,7 +192,7 @@ async function checkResults(force) {
   ids.filter(n => n > R.last).forEach(n => { if (!R.wait[n]) R.wait[n] = 0; });
   for (const id of Object.keys(R.wait).map(Number).sort((a, b) => a - b)) {
     let res; try { res = X.toGame(await X.get("/matches/svs-4v4-" + id)); } catch (e) { res = /^404 /.test(e.message) ? { skip: true } : { pending: true }; }
-    if (res.g && res.g.P.length === 8) { const g = { ...res.g, id }, e = X.embed(g, ALIASES || {}, res.feed); R.games.push(g); LIVE.list.shift(); e.description += series(g); await post(e); log("posted result:", id, res.g.score.join("-")); delete R.wait[id]; }
+    if (res.g && res.g.P.length === 8) { const g = { ...res.g, id }, e = X.embed(g, ALIASES || {}, res.feed); R.games.push(g); LIVE.list.shift(); e.description += series(g); await post(e); log("posted result:", id, res.g.score.join("-")); delete R.wait[id]; try { await BET.settle(g); } catch (e) { log("betting:", e.message); } }
     else if (res.skip || res.g || ++R.wait[id] > RESULT_TRIES) delete R.wait[id];
     R.last = Math.max(R.last, id);
   }
@@ -302,7 +303,8 @@ async function loop(minutes) {
   let last = first[0] ? first[0].id : "0", seen = 0, sent = 0, empty = 0;
   log("watching channel from message", last);
   while (Date.now() < end) {
-    await sleep(POLL_S * 1000);
+    await sleep((Object.values(BET._B.open).some(x => x.status === "open") ? 4 : POLL_S) * 1000);
+    try { await BET.tick(); } catch (e) { log("betting:", e.message); }
     try {
       if (Date.now() - at > DATA_MIN * 6e4) { try { I = await loadData(); } catch (e) {} at = Date.now(); }
       try { await checkResults(false); } catch (e) { log("results:", e.message); }
@@ -314,10 +316,12 @@ async function loop(minutes) {
       for (const m of L) {
         const t = textOf(m); if (!t) { empty++; continue; }
         for (const line of t.split("\n")) {
+          try { await BET.line(line, m); } catch (e) { log("betting:", e.message); }
           if (!/match started/i.test(line)) continue;
           const mt = parse(line); if (!mt) { log("could not read:", line.slice(0, 120)); continue; }
           if (!QUEUES.test(mt.queue)) continue;
           AL.lastStart = Date.now();
+          try { await BET.open(mt, I, m); } catch (e) { log("betting:", e.message); }
           try { await checkResults(true); } catch (e) {}   // the last game's result goes out before the next preview
           await post(build(mt, I)); sent++;
           try { await liveAlerts(mt, I); } catch (e) { log("live alert:", e.message); } log("posted preview:", mt.A.join(", "), "vs", mt.B.join(", "));

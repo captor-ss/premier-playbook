@@ -118,4 +118,6 @@ async function sb(method, p, body, prefer) {
     log(`event ${e.id}: ${want.size} signed up, +${add.length} registered, ${back.length} back, ${gone.length} withdrawn`);
     if (e.charge_at && new Date().toISOString().slice(0, 10) >= e.charge_at) { const res = await sb("POST", "rpc/charge_event", { p_event: e.id, p_by: "system" }); log(`event ${e.id}: charged`, JSON.stringify(res)); }
   }
+  // prac betting: markets nobody could settle are refunded after 3 hours
+  if (!DRY) { try { const n = await sb("POST", "rpc/void_stale_markets", {}); if (n) log(`betting: ${n} stale market(s) voided and refunded`); } catch (e) { log("betting:", e.message.slice(0, 120)); } }
 })().catch(e => { log("error:", e.message); process.exitCode = 0; });
