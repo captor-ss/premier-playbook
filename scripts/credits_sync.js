@@ -4,11 +4,16 @@
    logged pracs (credits(n).earned), and writes the difference to the ledger as an "earn" row, so earned in Supabase always
    equals XP. If XP ever drops (a rule change) it writes a visible "adjust" row instead of editing anything. Spends already
    in credits.json are copied once (unique key, re-runs are harmless). Never prints keys.
-   Env: SUPABASE_URL · SUPABASE_SERVICE_KEY (GitHub secrets; a new sb_secret_ key or the legacy service_role key) · CREDITS_PILOTS="Captor,Name2" · DRY=1 print only · SITE_URL · CHROME_PATH */
+   Events: every pilot on the Season Two sign-up list (signups.json) is registered for each open event; pilots who leave the
+   list are marked withdrawn. On or after an event's charge_at day it calls charge_event() once (the database charges each
+   pilot in one transaction, skips exemptions, marks "short" when the balance is too low).
+   Env: SUPABASE_URL · SUPABASE_SERVICE_KEY (GitHub secrets; a new sb_secret_ key or the legacy service_role key) ·
+        CREDITS_PILOTS="all" (default: every ladder pilot + every signed-up pilot) or "Captor,Name2" · DRY=1 print only · SITE_URL · CHROME_PATH */
 const fs = require("fs"), path = require("path");
 const ROOT = path.resolve(__dirname, ".."), SITE = process.env.SITE_URL || "https://playbook.ssrl.gg/";
 const URL_ = (process.env.SUPABASE_URL || "").replace(/\/$/, ""), KEY = process.env.SUPABASE_SERVICE_KEY || "", DRY = process.env.DRY === "1";
-const PILOTS = (process.env.CREDITS_PILOTS || "Captor").split(",").map(s => s.trim()).filter(Boolean);
+const PILOTS_RAW = (process.env.CREDITS_PILOTS || "all").trim(), ALL = /^all$/i.test(PILOTS_RAW);
+const PILOTS = ALL ? [] : PILOTS_RAW.split(",").map(s => s.trim()).filter(Boolean);
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), "credits:", ...a);
 
 async function readSite(names) {
@@ -28,7 +33,13 @@ async function readSite(names) {
     await page.waitForFunction(() => typeof D !== "undefined" && D && D.box && typeof credits === "function", null, { timeout: 90000 });
     const want = (JSON.parse(fs.readFileSync(file("prac.json"), "utf8")).pracMatches || []).length;
     await page.waitForFunction(n => (D.pracMatches || []).length >= n, want, { timeout: 60000 });
-    return await page.evaluate(N => N.map(n => { try { const c = credits(n); return { n: aliasOf(n), earned: c.earned, lv: c.lv }; } catch (e) { return { n, err: String(e) }; } }), names);
+    let signed = []; try { signed = (JSON.parse(fs.readFileSync(file("signups.json"), "utf8")).names || []).map(x => x.n).filter(Boolean); } catch (e) {}
+    return await page.evaluate(([N, all, signed]) => {
+      const canon = n => aliasOf(n);
+      const seen = new Map(); (all ? [...(D.pracAll || []).map(x => x.p), ...signed] : N).map(canon).forEach(n => { const k = String(n).toLowerCase(); if (!seen.has(k)) seen.set(k, n); }); const names = [...seen.values()];
+      const pilots = names.map(n => { try { const c = credits(n); return { n: canon(n), earned: c.earned }; } catch (e) { return { n: canon(n), err: String(e) }; } });
+      return { pilots, signed: [...new Set(signed.map(canon))] };
+    }, [names, ALL, signed]);
   } finally { await browser.close(); }
 }
 async function sb(method, p, body, prefer) {
@@ -37,15 +48,19 @@ async function sb(method, p, body, prefer) {
 }
 (async () => {
   if (!URL_ || !KEY) { log("SUPABASE_URL / SUPABASE_SERVICE_KEY not set, skipping"); return; }
-  const site = await readSite(PILOTS);
+  const R = await readSite(PILOTS), site = R.pilots;
   let spends = []; try { spends = JSON.parse(fs.readFileSync(path.join(ROOT, "credits.json"), "utf8")).spends || []; } catch (e) {}
-  const stamp = new Date().toISOString().slice(0, 16) + "Z";
+  const stamp = new Date().toISOString().slice(0, 16) + "Z", ids = {};
+  // pilot rows for everyone in one call
+  for (let i = 0; i < site.length; i += 200) { const got = DRY ? [] : await sb("POST", "pilots?on_conflict=name", site.slice(i, i + 200).map(s => ({ name: s.n })), "resolution=merge-duplicates,return=representation"); (got || []).forEach(p => ids[p.name.toLowerCase()] = p.id); }
+  const sums = {}; if (!DRY) { let off = 0; for (;;) { const rows = await sb("GET", `credit_ledger?kind=in.(earn,adjust)&select=pilot_id,delta&order=id&offset=${off}&limit=1000`); rows.forEach(r => sums[r.pilot_id] = (sums[r.pilot_id] || 0) + r.delta); if (rows.length < 1000) break; off += 1000; } }
+  let wrote = 0, changed = 0;
   for (const s of site) {
     if (s.err || !Number.isFinite(s.earned)) { log(s.n, "skipped:", s.err || "no XP"); continue; }
-    const [pilot] = await sb("POST", "pilots?on_conflict=name", [{ name: s.n }], "resolution=merge-duplicates,return=representation");
-    const rows = await sb("GET", `credit_ledger?pilot_id=eq.${pilot.id}&kind=in.(earn,adjust)&select=delta`);
-    const have = rows.reduce((a, r) => a + r.delta, 0), diff = s.earned - have;
-    log(`${s.n}: site XP ${s.earned}, ledger earned ${have}, diff ${diff}`);
+    const pilot = { id: ids[s.n.toLowerCase()] };
+    if (!pilot.id && !DRY) { log(s.n, "no pilot id"); continue; }
+    const have = sums[pilot.id] || 0, diff = s.earned - have;
+    if (diff) { changed++; if (!ALL || Math.abs(diff) > 0) log(`${s.n}: site XP ${s.earned}, ledger earned ${have}, diff ${diff}`); }
     const add = [];
     if (diff > 0) add.push({ pilot_id: pilot.id, delta: diff, kind: "earn", ref_type: "xp_sync", ref_id: stamp, note: `XP total ${s.earned}` });
     if (diff < 0) add.push({ pilot_id: pilot.id, delta: diff, kind: "adjust", ref_type: "xp_sync", ref_id: stamp, note: `XP total went down to ${s.earned} (rule change)` });
@@ -54,6 +69,23 @@ async function sb(method, p, body, prefer) {
     if (!add.length) continue;
     if (DRY) { log("DRY, would add:", JSON.stringify(add.map(a => ({ delta: a.delta, kind: a.kind, ref: a.ref_type })))); continue; }
     await sb("POST", "credit_ledger?on_conflict=kind,ref_type,ref_id,pilot_id", add, "resolution=ignore-duplicates,return=minimal");
-    log(`${s.n}: wrote ${add.length} row(s)`);
+    wrote += add.length;
+  }
+  log(`${site.length} pilots checked, ${changed} changed, ${wrote} row(s) written`);
+  if (DRY) return;
+  // events: register signed-up pilots, withdraw those who left, charge on the day
+  const evs = await sb("GET", "events?status=eq.open&select=id,name,fee,charge_at");
+  for (const e of evs) {
+    const want = new Set(R.signed.map(n => ids[n.toLowerCase()]).filter(Boolean));
+    const cur = await sb("GET", `event_entries?event_id=eq.${encodeURIComponent(e.id)}&select=pilot_id,status,source`);
+    const have = new Set(cur.map(x => x.pilot_id));
+    const add = [...want].filter(id => !have.has(id)).map(id => ({ event_id: e.id, pilot_id: id, status: "registered", source: "signups" }));
+    if (add.length) await sb("POST", "event_entries?on_conflict=event_id,pilot_id", add, "resolution=ignore-duplicates,return=minimal");
+    const back = cur.filter(x => x.source === "signups" && x.status === "withdrawn" && want.has(x.pilot_id)).map(x => x.pilot_id);
+    const gone = cur.filter(x => x.source === "signups" && x.status === "registered" && !want.has(x.pilot_id)).map(x => x.pilot_id);
+    if (back.length) await sb("PATCH", `event_entries?event_id=eq.${encodeURIComponent(e.id)}&pilot_id=in.(${back.join(",")})`, { status: "registered", updated_at: new Date().toISOString() }, "return=minimal");
+    if (gone.length) await sb("PATCH", `event_entries?event_id=eq.${encodeURIComponent(e.id)}&pilot_id=in.(${gone.join(",")})`, { status: "withdrawn", updated_at: new Date().toISOString() }, "return=minimal");
+    log(`event ${e.id}: ${want.size} signed up, +${add.length} registered, ${back.length} back, ${gone.length} withdrawn`);
+    if (e.charge_at && new Date().toISOString().slice(0, 10) >= e.charge_at) { const res = await sb("POST", "rpc/charge_event", { p_event: e.id, p_by: "system" }); log(`event ${e.id}: charged`, JSON.stringify(res)); }
   }
 })().catch(e => { log("error:", e.message); process.exitCode = 0; });
