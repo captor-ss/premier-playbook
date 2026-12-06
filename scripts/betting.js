@@ -180,7 +180,8 @@ async function chatBet(who, rest, msg) {
   catch (e) { const t = String(e.message).replace(/^supabase \d+: /, ""); let j = null; try { j = JSON.parse(t); } catch (x) {} await say(`❌ ${md((j && j.message) || t).slice(0, 200)} (${md(what)})`); }
 }
 async function line(text, msg) {
-  if (!on()) return; const clean = String(text).replace(/\*\*|__|`/g, "").trim();
+  if (!on()) return; const clean = String(text).replace(/\*\*|__|`/g, "").replace(/\\(.)/g, "$1").replace(/[\u200b-\u200d\ufeff]/g, "").replace(/^\s*>\s+/, "").trim();
+  if (/!bet/i.test(clean) && !BETCMD.test(clean)) log("game bet line not understood:", JSON.stringify(clean).slice(0, 120));
   const c = clean.match(BETCMD); if (c) { await load(); try { await chatBet(c[1].trim(), c[2], msg); } catch (e) { log("game bet:", e.message); } return; }
   if (/^[^>]{1,40}>/.test(clean)) return;   // other chat lines (and fake kill lines typed in chat) never close a market
   const k = clean.match(KILL); if (!k) return;
