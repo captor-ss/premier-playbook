@@ -115,8 +115,8 @@ async function open(mt, I, msg) {
   B.open[id] = mem(id, mt.A, mt.B, ka, kb, closeMs, p, O);
   log("market", id, `A ${oa} / B ${ob}, ${O.length} options`);
   const q = (k, st) => `${SITE}#bet=${encodeURIComponent(id)}.${encodeURIComponent(k)}.${st}`;
-  const top = (t, n) => O.filter(o => o.type === t).sort((x, y) => x.odds - y.odds).slice(0, n).map(o => `[${md(o.label.replace(/ is MVP| gets the deciding kill/, ""))} @${o.odds}](${q(o.key, 50)})`).join(" · ");
-  const props = O.filter(o => ["streak", "snap", "tier"].includes(o.type)).sort((x, y) => x.odds - y.odds).slice(0, 5).map(o => `[${md(o.label)} @${o.odds}](${q(o.key, 50)})`);
+  const top = (t, n) => O.filter(o => o.type === t).sort((x, y) => x.odds - y.odds).slice(0, n).map(o => `[${md(o.label.replace(/ is MVP| gets the deciding kill/, ""))} (${o.side}) @${o.odds}](${q(o.key, 50)})`).join(" · ");
+  const props = O.filter(o => ["streak", "snap", "tier"].includes(o.type)).sort((x, y) => x.odds - y.odds).slice(0, 5).map(o => `[${md(o.label)} (good for ${o.side}) @${o.odds}](${q(o.key, 50)})`);
   await post({ title: "🎲 Bets open · next prac", url: SITE + "#betting",
     description: [`**Team A ${Math.round(p * 100)}% – ${100 - Math.round(p * 100)}% Team B**`, "",
       `🅰 **Team A @ ${oa}**: ${mt.A.map(md).join(", ")}`, `🅱 **Team B @ ${ob}**: ${mt.B.map(md).join(", ")}`,
@@ -124,7 +124,7 @@ async function open(mt, I, msg) {
       `⭐ **MVP:** ${top("mvp", 4)}`, `🎯 **Deciding kill:** ${top("dkill", 4)}`, ...(props.length ? [`🔥 **Streaks & tiers:** ${props.join(" · ")}`] : []),
       `📊 **Score:** [all scores and every pilot](${SITE}#betting)`, "",
       ...(unr.length ? [`⚠️ **Unranked:** ${unr.map(md).join(", ")}: counted as an average pilot, so the odds are less sure. Max ${+s.unrated_max_stake || 100} per bet.`, ""] : []),
-      `⏱ Closes at the **first kill** or 90 s after the start (<t:${Math.floor(closeMs / 1000)}:T>). Bets after the first kill are refunded. In the prac yourself? Only bets on your own side.`].join("\n").slice(0, 3900) });
+      `⏱ Closes at the **first kill** or ${+s.close_s || 90} s after the start (<t:${Math.floor(closeMs / 1000)}:T>). Bets after the first kill are refunded. In the prac yourself? Only bets on your own side.`].join("\n").slice(0, 3900) });
 }
 const KILL = /^(.+?)\s+kb\s+(.+?)\s*\(\d+\s*dmg\)/i;
 async function line(text, msg) {
