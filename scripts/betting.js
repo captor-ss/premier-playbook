@@ -124,7 +124,7 @@ async function open(mt, I, msg) {
       `⭐ **MVP:** ${top("mvp", 4)}`, `🎯 **Deciding kill:** ${top("dkill", 4)}`, ...(props.length ? [`🔥 **Streaks & tiers:** ${props.join(" · ")}`] : []),
       `📊 **Score:** [all scores and every pilot](${SITE}#betting)`, "",
       ...(unr.length ? [`⚠️ **Unranked:** ${unr.map(md).join(", ")}: counted as an average pilot, so the odds are less sure. Max ${+s.unrated_max_stake || 100} per bet.`, ""] : []),
-      `⏱ Closes at the **first kill** or <t:${Math.floor(closeMs / 1000)}:R>. Bets after the first kill are refunded. In the prac yourself? Only bets on your own side.`].join("\n").slice(0, 3900) });
+      `⏱ Closes at the **first kill** or 90 s after the start (<t:${Math.floor(closeMs / 1000)}:T>). Bets after the first kill are refunded. In the prac yourself? Only bets on your own side.`].join("\n").slice(0, 3900) });
 }
 const KILL = /^(.+?)\s+kb\s+(.+?)\s*\(\d+\s*dmg\)/i;
 async function line(text, msg) {
