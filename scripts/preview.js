@@ -74,7 +74,7 @@ function index(P, aliases) {
     if (own || !seenOwn[k]) { if (own || o.rating == null) { o.rating = +x.r; o.rank = x.rank || null; } }
     if (own) seenOwn[k] = 1;
     if (x.w != null && x.l != null) o.tot = Math.max(o.tot || 0, x.w + x.l); });
-  return { key, pl, pair, n: M.length };
+  return { key, pl, pair, n: M.length, M, feed: P.pracFeed || {} };
 }
 async function loadData() {
   const j = async f => { try { const r = await fetch(RAW + f + "?t=" + Math.floor(Date.now() / 6e4), { signal: AbortSignal.timeout(30000) }); if (r.ok) return await r.json(); } catch (e) {} try { return JSON.parse(fs.readFileSync(path.join(ROOT, f), "utf8")); } catch (e) { return null; } };
@@ -192,7 +192,7 @@ async function checkResults(force) {
   ids.filter(n => n > R.last).forEach(n => { if (!R.wait[n]) R.wait[n] = 0; });
   for (const id of Object.keys(R.wait).map(Number).sort((a, b) => a - b)) {
     let res; try { res = X.toGame(await X.get("/matches/svs-4v4-" + id)); } catch (e) { res = /^404 /.test(e.message) ? { skip: true } : { pending: true }; }
-    if (res.g && res.g.P.length === 8) { const g = { ...res.g, id }, e = X.embed(g, ALIASES || {}, res.feed); R.games.push(g); LIVE.list.shift(); e.description += series(g); await post(e); log("posted result:", id, res.g.score.join("-")); delete R.wait[id]; try { await BET.settle(g); } catch (e) { log("betting:", e.message); } }
+    if (res.g && res.g.P.length === 8) { const g = { ...res.g, id }, e = X.embed(g, ALIASES || {}, res.feed); R.games.push(g); LIVE.list.shift(); e.description += series(g); await post(e); log("posted result:", id, res.g.score.join("-")); delete R.wait[id]; try { await BET.settle(g, res.feed); } catch (e) { log("betting:", e.message); } }
     else if (res.skip || res.g || ++R.wait[id] > RESULT_TRIES) delete R.wait[id];
     R.last = Math.max(R.last, id);
   }

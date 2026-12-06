@@ -1,16 +1,27 @@
 /* Prac betting for preview.js (credits only, play money).
-   open(mt, I, msg)   "Match started" seen in #discobot: opens a market in Supabase with odds from prac ratings, posts it to #betting
+   open(mt, I, msg)   "Match started" in #discobot: opens a market with options and odds, posts it to #betting
    line(text, msg)    every #discobot line: the first kill line ("X kb Y (123 dmg)") of a match closes its market
    tick()             closes markets whose time ran out
-   settle(g)          a finished game (8 pilots, winner): pays the bets on its market, posts the result to #betting
-   Rules live in Supabase (credits_settings 'betting', rpc place_bet / settle_market). Bets after the first kill are refunded.
-   Env: SUPABASE_URL, SUPABASE_SERVICE_KEY (service key), BETTING_WEBHOOK (#betting). Without Supabase it does nothing. */
+   settle(g, feed)    a finished game: works out which options won, pays them (rpc/settle_options), posts to #betting
+   Options per prac, each with its own odds (odds = (1 - margin) / chance):
+     winner   Team A / Team B                       chance from the sides' average prac rating
+     score    winner + how: 12–0…5, 12–6/7, 12–8/9, 12–10/11, by forfeit   (winner chance × how past pracs ended, favourite / underdog)
+     mvp      MVP of the winning side (as in the result post)            (team chance × the pilot's MVP share of their wins)
+     dkill    deciding kill = first knockout, 4v3                         (the pilot's past deciding kills per prac, team strength)
+     streak   a pilot on 2+ wins in a row wins again                      (team chance)
+     snap     a pilot's 3+ win streak ends                                (other team's chance)
+     tier     a pilot reaches the next tier with this prac                (team chance × how often their wins gave enough rating)
+   Rules live in Supabase (credits_settings 'betting', rpc place_option / settle_options). Bets after the first kill are refunded.
+   Env: SUPABASE_URL, SUPABASE_SERVICE_KEY, BETTING_WEBHOOK. Without Supabase it does nothing. */
 const SITE = "https://playbook.ssrl.gg/";
 const URL_ = (process.env.SUPABASE_URL || "").replace(/\/$/, ""), KEY = process.env.SUPABASE_SERVICE_KEY || "", HOOK = process.env.BETTING_WEBHOOK || "";
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), "betting:", ...a);
 const md = s => String(s).replace(/([\\*_~`|>\[\]()])/g, "\\$1");
 const on = () => !!(URL_ && KEY);
-const B = { open: {}, set: null, setAt: 0, loaded: false };
+const TIERS = [["Iron", 0], ["Bronze", 100], ["Silver", 150], ["Gold", 200], ["Platinum", 250], ["Diamond", 300], ["Master", 350], ["Grandmaster", 400], ["Challenger", 450]];
+const BUCKETS = [["0-5", "12–0…5", l => l <= 5], ["6-7", "12–6/7", l => l === 6 || l === 7], ["8-9", "12–8/9", l => l === 8 || l === 9], ["10-11", "12–10/11", l => l >= 10]];
+const B = { open: {}, set: null, setAt: 0, loaded: false, st: null, stFor: null };
+let RES = null; const res = () => { try { RES = RES || require("./result.js"); } catch (e) { RES = false; } return RES; };
 
 async function sb(method, path, body, prefer) {
   const h = { apikey: KEY, "content-type": "application/json" };
@@ -31,13 +42,57 @@ async function post(embed) {
     if (!r.ok) log("webhook answered", r.status); } catch (e) { log("post:", e.message); }
 }
 const lc = s => String(s).trim().toLowerCase();
+
+/* ---------- history: MVPs, deciding kills, how pracs end, rating gains ---------- */
+function stats(I) {
+  if (B.st && B.stFor === I) return B.st;
+  const X = res(), M = (I.M || []).filter(m => m.P && m.P.length === 8 && m.win).slice(-1500);
+  const P = {}, get = k => P[k] = P[k] || { g: 0, w: 0, mvp: 0, dk: 0, gains: [] };
+  const sc = { fav: {}, dog: {} }, gainsAll = []; let dkGames = 0;
+  M.forEach(m => {
+    const pre = r => r[14] != null ? (+r[14]) - (+r[15] || 0) : null;
+    const avg = s => { const v = m.P.filter(r => r[1] === s).map(pre).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    const aw = avg(m.win), al = avg(m.win === "A" ? "B" : "A"), fav = aw == null || al == null || aw >= al ? "fav" : "dog";
+    const L = m.win === "A" ? (m.score || [])[1] : (m.score || [])[0], b = m.ff ? "ff" : (BUCKETS.find(x => x[2](+L)) || [null])[0];
+    if (b) sc[fav][b] = (sc[fav][b] || 0) + 1;
+    m.P.forEach(r => { const o = get(I.key(r[0])); o.g++; if (r[1] === m.win) { o.w++; if (r[15] != null) { o.gains.push(+r[15]); gainsAll.push(+r[15]); } } });
+    if (X) { const oc = X.outcome(m, (I.feed || {})[String(m.id)]); if (oc.mvp) get(I.key(oc.mvp)).mvp++; if (oc.dkill) { get(I.key(oc.dkill)).dk++; dkGames++; } }
+  });
+  B.st = { P, sc, gainsAll: gainsAll.slice(-600), dkShare: M.length ? Math.min(1, dkGames / M.length) : 0.9 }; B.stFor = I;
+  return B.st;
+}
+function options(mt, I, p, s) {
+  const S = stats(I), out = [], mo = +s.max_odds || 6, mp = +s.max_odds_props || 25, mg = +s.margin || 0;
+  const odd = (q, max) => Math.round(Math.min(max, Math.max(+s.min_odds || 1.05, (1 - mg) / Math.max(q, 0.005))) * 100) / 100;
+  const add = (key, type, label, side, q, max) => { if (q >= 0.02) out.push({ key, type, label, side, prob: Math.round(q * 1000) / 1000, odds: odd(q, max || mp) }); };
+  const T = { A: mt.A, B: mt.B }, pS = { A: p, B: 1 - p }, st = k => S.P[k] || { g: 0, w: 0, mvp: 0, dk: 0, gains: [] };
+  add("winner:A", "winner", "Team A wins", "A", p, mo); add("winner:B", "winner", "Team B wins", "B", 1 - p, mo);
+  ["A", "B"].forEach(sd => { const d = S.sc[pS[sd] >= 0.5 ? "fav" : "dog"], keys = ["0-5", "6-7", "8-9", "10-11", "ff"], tot = keys.reduce((a, k) => a + (d[k] || 0) + 1, 0);
+    keys.forEach(k => add(`score:${sd}:${k}`, "score", `Team ${sd} wins ${k === "ff" ? "by forfeit" : (BUCKETS.find(x => x[0] === k) || [])[1]}`, sd, pS[sd] * ((d[k] || 0) + 1) / tot)); });
+  ["A", "B"].forEach(sd => { const w = T[sd].map(n => { const o = st(I.key(n)); return (o.mvp + 1) / (o.w + 4); }), tot = w.reduce((a, b) => a + b, 0);
+    T[sd].forEach((n, i) => add(`mvp:${I.key(n)}`, "mvp", `${n} is MVP`, sd, pS[sd] * w[i] / tot)); });
+  const dw = []; ["A", "B"].forEach(sd => T[sd].forEach(n => { const o = st(I.key(n)); dw.push([n, sd, ((o.dk + 0.5) / (o.g + 4)) * (0.6 + pS[sd])]); }));
+  const dt = dw.reduce((a, x) => a + x[2], 0); dw.forEach(([n, sd, w]) => add(`dkill:${I.key(n)}`, "dkill", `${n} gets the deciding kill`, sd, S.dkShare * w / dt));
+  ["A", "B"].forEach(sd => T[sd].forEach(n => { const k = I.key(n), o = I.pl[k]; if (!o) return; const other = sd === "A" ? "B" : "A";
+    if (o.streak >= 2) add(`streak:${k}`, "streak", `${n} makes it ${o.streak + 1} wins in a row`, sd, pS[sd]);
+    if (o.streak >= 3) add(`snap:${k}`, "snap", `${n}'s ${o.streak}-win streak ends`, other, pS[other]);
+    if (o.rating != null) { let ti = 0; TIERS.forEach((t, j) => { if (o.rating >= t[1]) ti = j; }); const nx = TIERS[ti + 1];
+      if (nx && ti + 1 >= 3) { const gap = nx[1] - o.rating, G = st(k).gains.slice(-30), use = G.length >= 8 ? G : S.gainsAll, q = use.length ? use.filter(x => x >= gap).length / use.length : 0;
+        add(`tier:${k}:${nx[1]}`, "tier", `${n} reaches ${nx[0]} (needs +${gap})`, sd, pS[sd] * q); } } }));
+  return out;
+}
+
 async function load() {   // a new run picks up markets the last run left open
   if (B.loaded || !on()) return; B.loaded = true;
   try { const L = await sb("GET", `bet_markets?status=in.(open,closed)&opened_at=gte.${new Date(Date.now() - 2 * 36e5).toISOString()}&select=*`);
-    (L || []).forEach(m => B.open[m.id] = { id: m.id, a: m.names_a.map(lc), b: m.names_b.map(lc), closes: Date.parse(m.closes_at), kill: !!m.first_kill_at, status: m.status, p: +m.p_a, oa: +m.odds_a, ob: +m.odds_b, na: m.names_a, nb: m.names_b });
+    for (const m of L || []) { let O = []; try { O = await sb("GET", `bet_options?market_id=eq.${encodeURIComponent(m.id)}&select=key,type,label,side,odds`) || []; } catch (e) {}
+      B.open[m.id] = mem(m.id, m.names_a, m.names_b, m.keys_a, m.keys_b, Date.parse(m.closes_at), +m.p_a, O); B.open[m.id].kill = !!m.first_kill_at; B.open[m.id].status = m.status; }
     if (L && L.length) log("picked up", L.length, "open market(s)"); } catch (e) { log("load:", e.message); }
 }
-const odds = (p, s) => Math.round(Math.min(+s.max_odds || 6, Math.max(+s.min_odds || 1.05, (1 - (+s.margin || 0)) / Math.max(p, 0.01))) * 100) / 100;
+function mem(id, na, nb, ka, kb, closes, p, opts) {
+  const map = {}; na.forEach((n, i) => map[lc(n)] = ka[i]); nb.forEach((n, i) => map[lc(n)] = kb[i]);
+  return { id, a: na.map(lc), b: nb.map(lc), na, nb, map, closes, kill: false, status: "open", p, opts: opts || [] };
+}
 
 async function open(mt, I, msg) {
   if (!on()) return; await load();
@@ -47,18 +102,23 @@ async function open(mt, I, msg) {
   const av = L => L.reduce((x, y) => x + y, 0) / L.length, p = 1 / (1 + Math.pow(10, -(av(ra) - av(rb)) / (+s.rating_scale || 240)));
   const t0 = Date.parse(msg.timestamp) || Date.now(), closeMs = t0 + (+s.close_s || 90) * 1000;
   if (closeMs - Date.now() < 15000) return log("no market: seen too late");
-  const id = "prac-" + msg.id, oa = odds(p, s), ob = odds(1 - p, s);
-  const row = { id, queue: mt.queue, names_a: mt.A, names_b: mt.B, keys_a: mt.A.map(n => I.key(n)), keys_b: mt.B.map(n => I.key(n)), p_a: Math.round(p * 1000) / 1000, odds_a: oa, odds_b: ob, opened_at: new Date(t0).toISOString(), closes_at: new Date(closeMs).toISOString() };
-  try { await sb("POST", "bet_markets?on_conflict=id", row, "resolution=ignore-duplicates,return=minimal"); } catch (e) { return log("open:", e.message); }
-  B.open[id] = { id, a: mt.A.map(lc), b: mt.B.map(lc), closes: closeMs, kill: false, status: "open", p, oa, ob, na: mt.A, nb: mt.B };
-  log("market", id, `A ${oa} / B ${ob}`);
-  const q = (side, st) => `${SITE}#bet=${encodeURIComponent(id)}.${side}.${st}`;
+  const id = "prac-" + msg.id, O = options(mt, I, p, s), oa = O.find(o => o.key === "winner:A").odds, ob = O.find(o => o.key === "winner:B").odds;
+  const ka = mt.A.map(n => I.key(n)), kb = mt.B.map(n => I.key(n));
+  const row = { id, queue: mt.queue, names_a: mt.A, names_b: mt.B, keys_a: ka, keys_b: kb, p_a: Math.round(p * 1000) / 1000, odds_a: oa, odds_b: ob, opened_at: new Date(t0).toISOString(), closes_at: new Date(closeMs).toISOString() };
+  try { await sb("POST", "bet_markets?on_conflict=id", row, "resolution=ignore-duplicates,return=minimal");
+    await sb("POST", "bet_options?on_conflict=market_id,key", O.map(o => ({ market_id: id, ...o })), "resolution=ignore-duplicates,return=minimal"); } catch (e) { return log("open:", e.message); }
+  B.open[id] = mem(id, mt.A, mt.B, ka, kb, closeMs, p, O);
+  log("market", id, `A ${oa} / B ${ob}, ${O.length} options`);
+  const q = (k, st) => `${SITE}#bet=${encodeURIComponent(id)}.${encodeURIComponent(k)}.${st}`;
+  const top = (t, n) => O.filter(o => o.type === t).sort((x, y) => x.odds - y.odds).slice(0, n).map(o => `[${md(o.label.replace(/ is MVP| gets the deciding kill/, ""))} @${o.odds}](${q(o.key, 50)})`).join(" · ");
+  const props = O.filter(o => ["streak", "snap", "tier"].includes(o.type)).sort((x, y) => x.odds - y.odds).slice(0, 5).map(o => `[${md(o.label)} @${o.odds}](${q(o.key, 50)})`);
   await post({ title: "🎲 Bets open · next prac", url: SITE + "#betting",
     description: [`**Team A ${Math.round(p * 100)}% – ${100 - Math.round(p * 100)}% Team B**`, "",
-      `🅰 **Team A @ ${oa}**: ${mt.A.map(md).join(", ")}`, `🅱 **Team B @ ${ob}**: ${mt.B.map(md).join(", ")}`, "",
-      `⚡ Quick bet: [A 50](${q("A", 50)}) · [A 100](${q("A", 100)}) · [A 250](${q("A", 250)})  |  [B 50](${q("B", 50)}) · [B 100](${q("B", 100)}) · [B 250](${q("B", 250)})`, "",
-      `⏱ Closes at the **first kill** or <t:${Math.floor(closeMs / 1000)}:R>, whichever comes first. Bets after the first kill are refunded.`,
-      "You can back your own team, never bet against it. Log in with Discord on the Playbook to bet."].join("\n") });
+      `🅰 **Team A @ ${oa}**: ${mt.A.map(md).join(", ")}`, `🅱 **Team B @ ${ob}**: ${mt.B.map(md).join(", ")}`,
+      `⚡ [A 50](${q("winner:A", 50)}) · [A 100](${q("winner:A", 100)}) · [A 250](${q("winner:A", 250)})  |  [B 50](${q("winner:B", 50)}) · [B 100](${q("winner:B", 100)}) · [B 250](${q("winner:B", 250)})`, "",
+      `⭐ **MVP:** ${top("mvp", 4)}`, `🎯 **Deciding kill:** ${top("dkill", 4)}`, ...(props.length ? [`🔥 **Streaks & tiers:** ${props.join(" · ")}`] : []),
+      `📊 **Score:** [all scores and every pilot](${SITE}#betting)`, "",
+      `⏱ Closes at the **first kill** or <t:${Math.floor(closeMs / 1000)}:R>. Bets after the first kill are refunded. In the prac yourself? Only bets on your own side.`].join("\n").slice(0, 3900) });
 }
 const KILL = /^(.+?)\s+kb\s+(.+?)\s*\(\d+\s*dmg\)/i;
 async function line(text, msg) {
@@ -77,7 +137,24 @@ async function tick() {
     if (Date.now() - m.closes > 2 * 36e5) delete B.open[m.id];
   }
 }
-async function settle(g) {
+// which options won (keys) and which bet types can't be judged (void)
+function judge(m, g, win, feed) {
+  const keys = ["winner:" + win], vd = [], kOf = n => m.map[lc(n)] || lc(n);
+  const L = win === "A" ? (g.score || [])[1] : (g.score || [])[0];
+  if (g.ff) keys.push(`score:${win}:ff`); else { const b = BUCKETS.find(x => x[2](+L)); if (b) keys.push(`score:${win}:${b[0]}`); else vd.push("score"); }
+  const X = res();
+  const oc = X ? X.outcome(g, feed) : { mvp: null, dkill: null, hasFeed: false };
+  if (oc.mvp) keys.push("mvp:" + kOf(oc.mvp)); else vd.push("mvp");
+  if (oc.dkill) keys.push("dkill:" + kOf(oc.dkill)); else vd.push("dkill");
+  let tierVoid = false;
+  m.opts.forEach(o => {
+    if (o.type === "streak" || o.type === "snap") { if (o.side === win) keys.push(o.key); }
+    if (o.type === "tier") { const [, k, t] = o.key.split(":"), row = g.P.find(r => kOf(r[0]) === k); if (!row || row[14] == null) tierVoid = true; else if (+row[14] >= +t) keys.push(o.key); }
+  });
+  if (tierVoid) vd.push("tier");
+  return { keys, vd, oc };
+}
+async function settle(g, feed) {
   if (!on() || !g || !g.win || !Array.isArray(g.P)) return; await load();
   const A = new Set(g.P.filter(r => r[1] === "A").map(r => lc(r[0]))), Bs = new Set(g.P.filter(r => r[1] === "B").map(r => lc(r[0])));
   let best = null;
@@ -87,17 +164,22 @@ async function settle(g) {
   }
   if (!best) return;
   const m = best.m, win = best.flip ? (g.win === "A" ? "B" : "A") : g.win;
-  let r; try { r = await sb("POST", "rpc/settle_market", { p_market: m.id, p_winner: win, p_game: g.id || null }); } catch (e) { return log("settle:", e.message); }
-  delete B.open[m.id]; log("settled", m.id, "winner", win, JSON.stringify(r));
+  // the game's own sides may be the other way round from #discobot: score and options are read in the market's A/B
+  const gm = best.flip ? { ...g, score: [(g.score || [])[1], (g.score || [])[0]], win, P: g.P.map(r => [r[0], r[1] === "A" ? "B" : "A", ...r.slice(2)]) } : g;
+  const J = judge(m, gm, win, feed);
+  let r; try { r = await sb("POST", "rpc/settle_options", { p_market: m.id, p_winner: win, p_keys: J.keys, p_void: J.vd, p_game: g.id || null }); } catch (e) { return log("settle:", e.message); }
+  delete B.open[m.id]; log("settled", m.id, "winner", win, J.keys.join(","), J.vd.length ? "void " + J.vd.join(",") : "", JSON.stringify(r));
   if (r && r.already) return;
-  let L = []; try { L = await sb("GET", `bets_public?market_id=eq.${encodeURIComponent(m.id)}&select=pilot,side,stake,odds,status,payout&order=payout.desc`) || []; } catch (e) {}
-  if (!L.length) return post({ title: `🏁 Team ${win} won · no bets on this one`, url: SITE + "#betting", description: `🅰 ${m.na.map(md).join(", ")}\n🅱 ${m.nb.map(md).join(", ")}` });
+  let L = []; try { L = await sb("GET", `bets_public?market_id=eq.${encodeURIComponent(m.id)}&select=pilot,label,stake,odds,status,payout&order=payout.desc`) || []; } catch (e) {}
   const f = v => Number(v).toLocaleString("en-US");
+  const head = [`🅰 ${m.na.map(md).join(", ")}`, `🅱 ${m.nb.map(md).join(", ")}`, "",
+    `⭐ MVP: **${md(J.oc.mvp || "–")}** · 🎯 Deciding kill: **${md(J.oc.dkill || "–")}**${gm.score ? ` · Score ${gm.score[0]}–${gm.score[1]}${g.ff ? " (forfeit)" : ""}` : ""}`];
+  if (!L.length) return post({ title: `🏁 Team ${win} won · no bets on this one`, url: SITE + "#betting", description: head.join("\n") });
   const won = L.filter(b => b.status === "won"), lost = L.filter(b => b.status === "lost"), vd = L.filter(b => b.status === "void");
-  await post({ title: `🏁 Team ${win} won @ ${win === "A" ? m.oa : m.ob}`, url: SITE + "#betting", color: 0x3ad17a,
-    description: [`${L.length} bet${L.length === 1 ? "" : "s"} · ${f(L.reduce((x, b) => x + b.stake, 0))} credits staked · **${f(r.paid || 0)} paid out**`, "",
-      ...won.slice(0, 10).map(b => `✅ **${md(b.pilot)}** ${f(b.stake)} → **+${f(b.payout)}**`),
-      ...lost.slice(0, 10).map(b => `❌ ${md(b.pilot)} −${f(b.stake)} on Team ${b.side}`),
-      ...vd.slice(0, 5).map(b => `↩️ ${md(b.pilot)} ${f(b.stake)} refunded (bet after the first kill)`)].join("\n") });
+  await post({ title: `🏁 Team ${win} won`, url: SITE + "#betting", color: 0x3ad17a,
+    description: [...head, "", `${L.length} bet${L.length === 1 ? "" : "s"} · ${f(L.reduce((x, b) => x + b.stake, 0))} credits staked · **${f(r.paid || 0)} paid out**`, "",
+      ...won.slice(0, 12).map(b => `✅ **${md(b.pilot)}** ${md(b.label)} @${b.odds}: ${f(b.stake)} → **+${f(b.payout)}**`),
+      ...lost.slice(0, 12).map(b => `❌ ${md(b.pilot)} ${md(b.label)} −${f(b.stake)}`),
+      ...vd.slice(0, 6).map(b => `↩️ ${md(b.pilot)} ${md(b.label)} ${f(b.stake)} refunded`)].join("\n").slice(0, 3900) });
 }
-module.exports = { open, line, tick, settle, on, _B: B, KILL };
+module.exports = { open, line, tick, settle, on, options, stats, judge, _B: B, KILL };

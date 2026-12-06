@@ -146,5 +146,16 @@ function main() {
     .then(r => { if (!r.ok) throw new Error("Discord answered " + r.status); save(); log("posted", embeds.length); })
     .catch(e => { console.error("result: post failed, will retry:", e.message); process.exitCode = 1; });
 }
-module.exports = { embed, mvpScore, story };
+// what bets settle on: MVP (as in the post) and the deciding kill (first knockout; on a teamkill the enemy with the most damage)
+function outcome(m, feed) {
+  const W = m.P.filter(r => r[1] === m.win);
+  const mvp = W.slice().sort((x, y) => mvpScore(y) - mvpScore(x) || (+y[15] || 0) - (+x[15] || 0))[0];
+  let dkill = null; const fo = firstOut(m, feed);
+  if (fo) { const side = {}; m.P.forEach(r => side[r[0]] = r[1]);
+    const cr = Array.isArray(fo[3]) ? fo[3] : [], vSide = side[fo[2]], tk = !!side[fo[1]] && side[fo[1]] === vSide;
+    const foes = cr.filter(c => side[c[0]] && side[c[0]] !== vSide).sort((a, b) => b[1] - a[1]);
+    dkill = tk ? (foes[0] || [null])[0] : fo[1]; }
+  return { mvp: mvp ? mvp[0] : null, dkill, hasFeed: Array.isArray(feed) && feed.length > 0 };
+}
+module.exports = { embed, mvpScore, story, outcome };
 if (require.main === module) Promise.resolve().then(main).catch(e => { console.error("result failed:", e.message); process.exitCode = 1; });
