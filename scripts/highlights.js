@@ -233,7 +233,7 @@ function main() {
       const w = top(o => o.w * 100 + o.w / o.g, o => o.g >= 3); if (w) out.push(`🏆 Most wins: ${link(w.n)} (${w.w}–${w.g - w.w})`);
       const c = top(o => o.chg, o => o.g >= 3); if (c && c.chg > 0) out.push(`🚀 Biggest climber: ${link(c.n)} (+${c.chg} rating in ${pl(c.g, "prac")})`);
       const f = top(o => o.k / o.g, o => o.g >= 4); if (f) out.push(`💥 Top fragger: ${link(f.n)} (${(f.k / f.g).toFixed(1)} kills per prac over ${f.g})`);
-      const kd = top(o => (o.k + o.a) / Math.max(1, o.d), o => o.g >= 4); if (kd) out.push(`🎯 Best K+A/D: ${link(kd.n)} **${((kd.k + kd.a) / Math.max(1, kd.d)).toFixed(2)}** (${kd.k} kills, ${kd.d} deaths, ${kd.a} assists in ${pl(kd.g, "prac")})`);
+      const kd = top(o => (o.k + o.a) / Math.max(1, o.d), o => o.g >= 4); if (kd) out.push(`🎯 Best (K+A)/D: ${link(kd.n)} **${((kd.k + kd.a) / Math.max(1, kd.d)).toFixed(2)}** (${kd.k} kills, ${kd.d} deaths, ${kd.a} assists in ${pl(kd.g, "prac")})`);
       const act = top(o => o.g); if (act) out.push(`⏱️ Most active: ${link(act.n)} (${pl(act.g, "prac")})`);
       const perf = V.filter(o => o.g >= 5 && o.w === o.g).sort((a, b) => b.g - a.g); if (perf.length) out.push(`✨ Perfect day: ${perf.slice(0, 3).map(o => `${link(o.n)} (${o.g}–0)`).join(", ")}`);
       const DP = {}; G.forEach(m => ["A", "B"].forEach(sd => { if (m.win !== sd) return; const T = m.P.filter(r => r[1] === sd && mins(r[13]) >= 3).map(r => nameOf(r[0])); for (let i = 0; i < T.length; i++) for (let j = i + 1; j < T.length; j++) { const id = [T[i], T[j]].sort((a, b) => a.toLowerCase() < b.toLowerCase() ? -1 : 1).join(" + "); DP[id] = (DP[id] || 0) + 1; } }));
