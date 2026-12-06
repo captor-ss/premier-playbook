@@ -40,4 +40,6 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           BETTING_WEBHOOK: ${{ secrets.BETTING_WEBHOOK }}
+          BETTING_BOT_TOKEN: ${{ secrets.BETTING_BOT_TOKEN }}
+          BETTING_CHANNEL_ID: ${{ secrets.BETTING_CHANNEL_ID }}
         run: node scripts/preview.js --loop 335
