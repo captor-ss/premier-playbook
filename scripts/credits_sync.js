@@ -16,7 +16,7 @@ const PILOTS_RAW = (process.env.CREDITS_PILOTS || "all").trim(), ALL = /^all$/i.
 const PILOTS = ALL ? [] : PILOTS_RAW.split(",").map(s => s.trim()).filter(Boolean);
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), "credits:", ...a);
 
-async function readSite(names) {
+async function readSite(names, pot) {
   const { chromium } = require("playwright-core");
   const opts = { headless: true, args: ["--no-sandbox"] };
   if (process.env.CHROME_PATH) opts.executablePath = process.env.CHROME_PATH; else if (!process.env.NO_CHANNEL) opts.channel = "chrome";
@@ -34,12 +34,33 @@ async function readSite(names) {
     const want = (JSON.parse(fs.readFileSync(file("prac.json"), "utf8")).pracMatches || []).length;
     await page.waitForFunction(n => (D.pracMatches || []).length >= n, want, { timeout: 60000 });
     let signed = []; try { signed = (JSON.parse(fs.readFileSync(file("signups.json"), "utf8")).names || []).map(x => x.n).filter(Boolean); } catch (e) {}
-    return await page.evaluate(([N, all, signed]) => {
+    return await page.evaluate(([N, all, signed, pot]) => {
       const canon = n => aliasOf(n);
       const seen = new Map(); (all ? [...(D.pracAll || []).map(x => x.p), ...signed] : N).map(canon).forEach(n => { const k = String(n).toLowerCase(); if (!seen.has(k)) seen.set(k, n); }); const names = [...seen.values()];
       const pilots = names.map(n => { try { const c = credits(n); return { n: canon(n), earned: c.earned }; } catch (e) { return { n: canon(n), err: String(e) }; } });
-      return { pilots, signed: [...new Set(signed.map(canon))] };
-    }, [names, ALL, signed]);
+      // prac pot bonus (settings from credits_settings.prac_pot)
+      const bonus = [];
+      if (pot && pot.active) {
+        const sec = t => { const [a, b] = String(t || "0:0").split(":").map(Number); return (a || 0) * 60 + (b || 0); };
+        const lenF = m => { let f = 0; (pot.length || []).forEach(([min, v]) => { if (m >= min) f = v; }); return f; };
+        PM().forEach(m => {
+          if (!m.date || m.date < pot.from || !m.win) return;
+          const side = { A: [], B: [] }; (m.P || []).forEach(r => { if (side[r[1]] && typeof r[14] === "number" && typeof r[15] === "number") side[r[1]].push({ n: canon(r[0]), rb: r[14] - r[15] }); });
+          if (side.A.length !== 4 || side.B.length !== 4) return;
+          let mins = sec(m.dur) / 60; if (m.ff) mins = mins * (pot.forfeit_projects_to || 12) / Math.max(1, Math.max(...(m.score || [1])));
+          const lf = lenF(mins); if (!lf) return;
+          const w = m.win, l = w === "A" ? "B" : "A", avg = L => L.reduce((a, x) => a + x.rb, 0) / L.length;
+          const pw = 1 / (1 + Math.pow(10, -(avg(side[w]) - avg(side[l])) / (pot.rating_scale || 230)));
+          const up = Math.max(pot.upset_min, Math.min(pot.upset_max, 2 * (1 - pw)));
+          const total = [...side.A, ...side.B].reduce((a, x) => a + x.rb, 0) / pot.divisor;
+          const wv = Math.round(total * pot.win_share / 4 * up * lf), lv = Math.round(total * (1 - pot.win_share) / 4 * lf);
+          const note = `prac #${m.id} · ${m.score.join("–")} · ${Math.round(pw * 100)}% · ×${lf}`;
+          side[w].forEach(x => wv > 0 && bonus.push({ n: x.n, id: String(m.id), v: wv, note: "won " + note }));
+          side[l].forEach(x => lv > 0 && bonus.push({ n: x.n, id: String(m.id), v: lv, note: "played " + note }));
+        });
+      }
+      return { pilots, signed: [...new Set(signed.map(canon))], bonus };
+    }, [names, ALL, signed, pot]);
   } finally { await browser.close(); }
 }
 async function sb(method, p, body, prefer) {
@@ -48,7 +69,8 @@ async function sb(method, p, body, prefer) {
 }
 (async () => {
   if (!URL_ || !KEY) { log("SUPABASE_URL / SUPABASE_SERVICE_KEY not set, skipping"); return; }
-  const R = await readSite(PILOTS), site = R.pilots;
+  let pot = null; try { const r = await sb("GET", "credits_settings?key=eq.prac_pot&select=value"); pot = r && r[0] ? r[0].value : null; } catch (e) { log("no prac_pot settings yet"); }
+  const R = await readSite(PILOTS, pot), site = R.pilots;
   let spends = []; try { spends = JSON.parse(fs.readFileSync(path.join(ROOT, "credits.json"), "utf8")).spends || []; } catch (e) {}
   const stamp = new Date().toISOString().slice(0, 16) + "Z", ids = {};
   // pilot rows for everyone in one call
@@ -72,6 +94,14 @@ async function sb(method, p, body, prefer) {
     wrote += add.length;
   }
   log(`${site.length} pilots checked, ${changed} changed, ${wrote} row(s) written`);
+  if (R.bonus.length) {
+    const miss = [...new Set(R.bonus.map(b => b.n))].filter(n => !ids[n.toLowerCase()]);
+    if (miss.length && !DRY) (await sb("POST", "pilots?on_conflict=name", miss.map(n => ({ name: n })), "resolution=merge-duplicates,return=representation")).forEach(p => ids[p.name.toLowerCase()] = p.id);
+    const rows = R.bonus.filter(b => ids[b.n.toLowerCase()]).map(b => ({ pilot_id: ids[b.n.toLowerCase()], delta: b.v, kind: "bonus", ref_type: "prac_pot", ref_id: b.id, note: b.note }));
+    if (DRY) log(`DRY, prac pot: ${rows.length} rows, e.g. ${JSON.stringify(R.bonus.slice(0, 3))}`);
+    else for (let i = 0; i < rows.length; i += 500) await sb("POST", "credit_ledger?on_conflict=kind,ref_type,ref_id,pilot_id", rows.slice(i, i + 500), "resolution=ignore-duplicates,return=minimal");
+    log(`prac pot: ${rows.length} bonus row(s) checked (pracs since ${pot.from})`);
+  }
   if (DRY) return;
   // events: register signed-up pilots, withdraw those who left, charge on the day
   const evs = await sb("GET", "events?status=eq.open&select=id,name,fee,charge_at");
