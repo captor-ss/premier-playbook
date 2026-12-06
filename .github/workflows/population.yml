@@ -16,6 +16,10 @@ on:
         description: "Send one test post to #zone-status"
         type: boolean
         default: false
+      credits_now:
+        description: "Sync Credits to Supabase now (pilot test)"
+        type: boolean
+        default: false
       boards_now:
         description: "Redraw the #challenger-levels and #achievements boards now"
         type: boolean
@@ -26,7 +30,7 @@ on:
         default: false
   push:
     branches: [main]
-    paths: [".github/workflows/population.yml", "scripts/prac_sync.js", "scripts/export_build.js", "scripts/highlights.js", "scripts/leaderboard.js", "scripts/community.js", "scripts/signups.js", "scripts/rules_watch.js", "scripts/topstats.js", "scripts/topstats_core.js", "scripts/boards.js", "scripts/zone.js", "scripts/zone_core.js"]
+    paths: [".github/workflows/population.yml", "scripts/prac_sync.js", "scripts/export_build.js", "scripts/highlights.js", "scripts/leaderboard.js", "scripts/community.js", "scripts/signups.js", "scripts/rules_watch.js", "scripts/topstats.js", "scripts/topstats_core.js", "scripts/boards.js", "scripts/zone.js", "scripts/zone_core.js", "scripts/credits_sync.js"]
 concurrency:
   group: zone-prac
   cancel-in-progress: false
@@ -73,6 +77,10 @@ jobs:
           UNLOCKS_WEBHOOK: ${{ secrets.UNLOCKS_WEBHOOK }}
           BOARDS_NOW: ${{ github.event.inputs.boards_now || 'false' }}
           TOPSTATS_NOW: ${{ github.event.inputs.topstats_now || 'false' }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          CREDITS_PILOTS: ${{ vars.CREDITS_PILOTS || 'Captor' }}
+          CREDITS_NOW: ${{ github.event.inputs.credits_now || 'false' }}
         run: |
           git config user.name "Claude"
           git config user.email "noreply@anthropic.com"
@@ -93,6 +101,8 @@ jobs:
             ZONE_TEST=0 timeout 40 node scripts/zone.js || true
             # Discord boards from the live Playbook: #challenger-levels, #achievements and the unlock feed (hourly, edited in place)
             if [ "$c" -eq 1 ] && [ "$BOARDS_NOW" = "true" ]; then BOARDS_FORCE=1 timeout 240 node scripts/boards.js || true; elif [ $((c % 12)) -eq 6 ]; then timeout 240 node scripts/boards.js || true; fi
+            # Credits → Supabase ledger (pilot test: CREDITS_PILOTS, default Captor), every 30 minutes; skipped until the secrets exist
+            if { [ "$c" -eq 1 ] && [ "$CREDITS_NOW" = "true" ]; } || [ $((c % 6)) -eq 4 ]; then timeout 200 node scripts/credits_sync.js || true; fi
             # ssrl.gg rules watch for the council (hourly)
             if [ $((c % 12)) -eq 2 ]; then timeout 90 node scripts/rules_watch.js || true; fi
             # Watchdog: GitHub sometimes skips scheduled runs, so every 30 minutes start Prac preview if it isn't running or queued
