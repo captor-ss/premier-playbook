@@ -124,8 +124,8 @@ function embed(m, AL, feed) {
   if (left.length) lines.push("", `🚪 **Left early:** ${left.map(r => `${md(r[0])} (played ${r[13]} of ${m.dur})`).join(", ")} · stats count as played`);
   if (mvp) lines.push("", `⭐ **MVP:** ${link(mvp[0], nameOf(mvp[0]))} ${mvp[2]}/${mvp[3]}/${mvp[4]} (${mvp[2]} kill${+mvp[2] === 1 ? "" : "s"}, ${mvp[3]} death${+mvp[3] === 1 ? "" : "s"}, ${mvp[4]} assist${+mvp[4] === 1 ? "" : "s"}${+mvp[16] ? `, ${mvp[16]} solo` : ""})`);
   // LVP: the lowest MVP score of all 8 (same formula), ties: bigger rating loss. Prac bets settle on this too.
-  const lvp = m.P.slice().sort((x, y) => mvpScore(x) - mvpScore(y) || (+x[15] || 0) - (+y[15] || 0))[0];
-  if (lvp) lines.push(`🐌 **LVP:** ${link(lvp[0], nameOf(lvp[0]))} ${lvp[2]}/${lvp[3]}/${lvp[4]} (lowest score of all 8: kills + assists − deaths)`);
+  const lv = lvpOf(m, feed || m.feed), lvp = lv && m.P.find(r => r[0] === lv.n);
+  if (lvp) lines.push(`🐌 **LVP:** ${link(lvp[0], nameOf(lvp[0]))} ${lvp[2]}/${lvp[3]}/${lvp[4]}${lv.first ? " · first one out" : ""} (lowest score of all 8: kills + assists − deaths, first out −${LVP_FIRST_OUT})`);
   return { title: `Result · ${m.dur || ""}`.trim(), url: SITE + "#prac", description: lines.join("\n").slice(0, 3500), color: pct != null && pct < 47 ? 0xff5a5a : 0x3ad17a, footer: { text: "K/D/A (rating ±) · Rep forced repels · Dmg dealt/taken k · Eff efficiency · Xch dmg exchange · Leth lethal k · W.R/K wasted repels/rockets · playbook.ssrl.gg" } };
 }
 
@@ -149,6 +149,13 @@ function main() {
     .then(r => { if (!r.ok) throw new Error("Discord answered " + r.status); save(); log("posted", embeds.length); })
     .catch(e => { console.error("result: post failed, will retry:", e.message); process.exitCode = 1; });
 }
+// LVP: the lowest score of all 8 = MVP score, and the first pilot knocked out loses LVP_FIRST_OUT more. Ties: bigger rating loss.
+const LVP_FIRST_OUT = 1.5;
+function lvpOf(m, feed) {
+  const fo = firstOut(m, feed), out = fo ? fo[2] : null, sc = r => mvpScore(r) - (r[0] === out ? LVP_FIRST_OUT : 0);
+  const r = m.P.slice().sort((x, y) => sc(x) - sc(y) || (+x[15] || 0) - (+y[15] || 0))[0];
+  return r ? { n: r[0], first: r[0] === out } : null;
+}
 // what bets settle on: MVP (as in the post) and the deciding kill (first knockout; on a teamkill the enemy with the most damage)
 function outcome(m, feed) {
   const W = m.P.filter(r => r[1] === m.win);
@@ -160,5 +167,5 @@ function outcome(m, feed) {
     dkill = tk ? (foes[0] || [null])[0] : fo[1]; }
   return { mvp: mvp ? mvp[0] : null, dkill, hasFeed: Array.isArray(feed) && feed.length > 0 };
 }
-module.exports = { embed, mvpScore, story, outcome };
+module.exports = { embed, mvpScore, story, outcome, lvpOf };
 if (require.main === module) Promise.resolve().then(main).catch(e => { console.error("result failed:", e.message); process.exitCode = 1; });

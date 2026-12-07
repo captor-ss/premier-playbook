@@ -64,7 +64,7 @@ const lc = s => String(s).trim().toLowerCase();
 
 /* ---------- history: MVPs, deciding kills, how pracs end, rating gains ---------- */
 // LVP = the lowest MVP score of all 8 pilots (kills + 0.7 assists - 0.4 deaths + 0.3 solo); ties: bigger rating loss
-const lvpOf = (m, X) => { const L = m.P.slice().sort((x, y) => X.mvpScore(x) - X.mvpScore(y) || (+x[15] || 0) - (+y[15] || 0)); return L.length ? L[0][0] : null; };
+const lvpOf = (m, X, feed) => { const r = X.lvpOf ? X.lvpOf(m, feed) : null; return r ? r.n : null; };   // result.js: lowest MVP score, first one out −1.5
 function stats(I) {
   if (B.st && B.stFor === I) return B.st;
   const X = res(), M = (I.M || []).filter(m => m.P && m.P.length === 8 && m.win).slice(-1500);
@@ -78,7 +78,7 @@ function stats(I) {
     if (b) sc[fav][b] = (sc[fav][b] || 0) + 1;
     m.P.forEach(r => { const o = get(I.key(r[0])); o.g++; if (r[1] === m.win) { o.w++; if (r[15] != null) { o.gains.push(+r[15]); gainsAll.push(+r[15]); if (o.g <= 20) gainsNew.push(+r[15]); } } });
     if (X) { const oc = X.outcome(m, (I.feed || {})[String(m.id)]); if (oc.mvp) get(I.key(oc.mvp)).mvp++; if (oc.dkill) { get(I.key(oc.dkill)).dk++; dkGames++; } }
-    if (X) { const lv = lvpOf(m, X); if (lv) get(I.key(lv)).lvp++; }
+    if (X) { const lv = lvpOf(m, X, (I.feed || {})[String(m.id)]); if (lv) get(I.key(lv)).lvp++; }
   });
   B.st = { P, sc, gainsAll: gainsAll.slice(-600), gainsNew: gainsNew.slice(-600), dkShare: M.length ? Math.min(1, dkGames / M.length) : 0.9 }; B.stFor = I;
   return B.st;
@@ -146,10 +146,10 @@ async function open(mt, I, msg) {
     description: [`**Team A ${Math.round(p * 100)}% – ${100 - Math.round(p * 100)}% Team B**`, "",
       `🅰 **Team A @ ${oa}**: ${mt.A.map(md).join(", ")}`, `🅱 **Team B @ ${ob}**: ${mt.B.map(md).join(", ")}`,
       `⚡ [A 50](${q("winner:A", 50)}) · [A 100](${q("winner:A", 100)}) · [A 250](${q("winner:A", 250)})  |  [B 50](${q("winner:B", 50)}) · [B 100](${q("winner:B", 100)}) · [B 250](${q("winner:B", 250)})`, "",
-      `⭐ **MVP:** ${top("mvp", 4)}`, `🎯 **Deciding kill:** ${top("dkill", 4)}`, `🐌 **LVP** (worst of all 8; in the prac? only the other team): ${top("lvp", 4).replace(/ is LVP/g, "")}`, ...(props.length ? [`🔥 **Streaks & tiers:** ${props.join(" · ")}`] : []),
+      `⭐ **MVP:** ${top("mvp", 4)}`, `🎯 **Deciding kill:** ${top("dkill", 4)}`, `🐌 **LVP** (worst of all 8, first one out counts extra; in the prac? only the other team): ${top("lvp", 4).replace(/ is LVP/g, "")}`, ...(props.length ? [`🔥 **Streaks & tiers:** ${props.join(" · ")}`] : []),
       `📊 **Score:** [all scores and every pilot](${SITE}#betting)`, "",
       ...(unr.length ? [`⚠️ **Unranked:** ${unr.map(md).join(", ")}: counted as an average pilot, so the odds are less sure. Max ${+s.unrated_max_stake || 100} per bet.`, ""] : []),
-      `⏱ Closes at the **first kill** or ${+s.close_s || 90} s after the start (<t:${Math.floor(closeMs / 1000)}:T>). Bets after the first kill are refunded. In the prac yourself? Only bets on your own side. MVP/LVP = the Playbook's (best/worst score of the prac, MVP from the winning side), not the game's.${BOT && CH ? "\n🖱 **Bet right here:** buttons for the winner, menus for the rest (you need your Discord linked on the Playbook)." : ""}`].join("\n").slice(0, 3900) }, BOT && CH ? comps(id, O) : null);
+      `⏱ Closes at the **first kill** or ${+s.close_s || 90} s after the start (<t:${Math.floor(closeMs / 1000)}:T>). Bets after the first kill are refunded. In the prac yourself? Only bets on your own side. MVP/LVP = the Playbook's (best/worst score of the prac, MVP from the winning side, the first one out counts extra for LVP), not the game's.${BOT && CH ? "\n🖱 **Bet right here:** buttons for the winner, menus for the rest (you need your Discord linked on the Playbook)." : ""}`].join("\n").slice(0, 3900) }, BOT && CH ? comps(id, O) : null);
   if (msgId) { B.open[id].msg = msgId; B.open[id].body = null; try { await sb("PATCH", `bet_markets?id=eq.${encodeURIComponent(id)}`, { discord_msg: msgId }, "return=minimal"); } catch (e) {} }
 }
 async function lockMsg(m, why) {
@@ -227,7 +227,7 @@ function judge(m, g, win, feed) {
   const oc = X ? X.outcome(g, feed) : { mvp: null, dkill: null, hasFeed: false };
   if (oc.mvp) keys.push("mvp:" + kOf(oc.mvp)); else vd.push("mvp");
   if (oc.dkill) keys.push("dkill:" + kOf(oc.dkill)); else vd.push("dkill");
-  const lv = X ? lvpOf(g, X) : null; if (lv) keys.push("lvp:" + kOf(lv)); else vd.push("lvp");
+  const lv = X ? lvpOf(g, X, feed) : null; if (lv) keys.push("lvp:" + kOf(lv)); else vd.push("lvp");
   let tierVoid = false;
   m.opts.forEach(o => {
     if (o.type === "streak" || o.type === "snap") { if (o.side === win) keys.push(o.key); }
