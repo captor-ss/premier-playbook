@@ -49,7 +49,7 @@ let gameOff = false;
 async function gameSay(text) {
   if (!GAME_REPLY || gameOff || !GTOKEN || !GCH) return;
   try { const r = await fetch((process.env.DISCORD_API || "https://discord.com/api/v10") + `/channels/${GCH}/messages`, { method: "POST", headers: { authorization: "Bot " + GTOKEN, "content-type": "application/json" },
-      body: JSON.stringify({ content: String(text).replace(/\*\*|`/g, "").slice(0, 190), allowed_mentions: { parse: [] } }), signal: AbortSignal.timeout(15000) });
+      body: JSON.stringify({ content: String(text).replace(/\*\*|`/g, "").replace(/^\[(BET|ODDS)\]\s*/, "$1 - ").replace(/[\[\]]/g, "").slice(0, 190), allowed_mentions: { parse: [] } }), signal: AbortSignal.timeout(15000) });
     if (r.status === 403) { gameOff = true; log("game replies off: the bot may not post in #discobot (give it Send Messages)"); } else if (!r.ok) log("game reply:", r.status);
   } catch (e) { log("game reply:", e.message); }
 }
@@ -197,7 +197,15 @@ async function chatBet(who, rest, msg, discordId) {   // discordId: typed in Dis
   const open = Object.values(B.open).filter(m => m.status === "open" && !m.kill && Date.now() < m.closes).sort((x, y) => y.closes - x.closes);
   const say = t => { const line = `[BET] ${who}: ${t}`.replace(/\*\*/g, "").replace(/`/g, ""); if (!discordId) gameSay(line); return post({ description: line, color: 0x5b9bff }); };   // plain text (game chat shows emoji as "?"); game bets also get the line back in game
   const words = rest.trim().split(/\s+/).filter(Boolean);
-  if (!words.length) { if (Date.now() - HELP.at > 10 * 6e4) { HELP.at = Date.now(); await post({ description: "[BET] From the game: !bet A 100 | !bet B 100 | !bet mvp <pilot> 100 | !bet dec <pilot> 100 | !bet lvp <pilot> 100 | !credits | !odds. In the prac? Only your own side (LVP: only the other team).", color: 0x5b9bff }); } return; }
+  if (!words.length) {   // plain "!bet": help for that pilot (once a minute each), with the open prac's odds and real names
+    const k = "h:" + lc(who); if (Date.now() - (HELP[k] || 0) < 60000) return; HELP[k] = Date.now();
+    const m = open.find(x => [...x.a, ...x.b].includes(lc(who))) || open[0];
+    if (!m) return say("bets open at Match started and close at the 1st kill. Then type: !bet A 100 | !bet B 100 | !bet mvp <name> 100 | !bet dec <name> 100 | !bet lvp <name> 100 | !credits | !odds");
+    const o = k2 => (m.opts.find(x => x.key === k2) || {}).odds, fav = t => (m.opts.filter(x => x.type === t).sort((a, b) => a.odds - b.odds)[0] || {}), mv = fav("mvp"), dk = fav("dkill");
+    const sh = l => String(l || "").replace(/ is MVP| gets the deciding kill/, "").split(" ")[0];
+    const mine = [...m.a].includes(lc(who)) ? "A" : [...m.b].includes(lc(who)) ? "B" : null;
+    return say(`OPEN until the 1st kill: !bet A 100 (@${o("winner:A")}) | !bet B 100 (@${o("winner:B")}) | !bet mvp ${sh(mv.label)} 100 (@${mv.odds}) | !bet dec ${sh(dk.label)} 100 (@${dk.odds}) | !odds${mine ? ` | you play for ${mine}: only your own side` : ""}`);
+  }
   if (!open.length) { const k = "n:" + lc(who); if (Date.now() - (HELP[k] || 0) < 60000) return; HELP[k] = Date.now(); return say("no prac is open for bets right now (they open at Match started, close at the first kill)."); }
   const m = open.find(x => [...x.a, ...x.b].includes(lc(who))) || open[0];
   let stake = 100; if (/^\d+$/.test(words[words.length - 1])) stake = +words.pop();
