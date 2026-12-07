@@ -319,6 +319,8 @@ async function loop(minutes) {
   // start from the newest message: nothing older is previewed
   let first = null; while (first === null) first = await dget(`/channels/${CHANNEL}/messages?limit=1`);
   let last = first[0] ? first[0].id : "0", seen = 0, sent = 0, empty = 0;
+  let BET_CH = process.env.BETTING_CHANNEL_ID || "", betLast = "0";
+  if (BET_CH) { try { const b0 = await dget(`/channels/${BET_CH}/messages?limit=1`); betLast = b0 && b0[0] ? b0[0].id : "0"; } catch (e) { log("#betting not readable by the bot:", e.message); BET_CH = ""; } }
   log("watching channel from message", last);
   while (Date.now() < end) {
     await sleep((Object.values(BET._B.open).some(x => x.status === "open") ? 4 : POLL_S) * 1000);
@@ -329,9 +331,11 @@ async function loop(minutes) {
       try { await checkWelcome(I); } catch (e) { log("welcome:", e.message); }
       try { await checkAlert(); } catch (e) { log("alert:", e.message); }
       try { const lg = R.games[R.games.length - 1]; if (lg && Date.now() - Date.parse(lg.at) > SESSION_GAP * 6e4 && !Object.keys(R.wait).length) await wrapUp(results()); } catch (e) { log("wrap-up:", e.message); }
+      if (BET_CH) { try { const BL = await dget(`/channels/${BET_CH}/messages?after=${betLast}&limit=50`); if (BL && BL.length) { BL.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)); betLast = BL[BL.length - 1].id; for (const bm of BL) { try { await BET.discordCmd(bm); } catch (e) { log("betting:", e.message); } } } } catch (e) { if (/403|404/.test(e.message)) { log("#betting not readable by the bot:", e.message); BET_CH = ""; } } }
       const L = await dget(`/channels/${CHANNEL}/messages?after=${last}&limit=100`); if (!L || !L.length) continue;
       L.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)); last = L[L.length - 1].id; seen += L.length;
       for (const m of L) {
+        try { if (await BET.discordCmd(m)) continue; } catch (e) { log("betting:", e.message); }
         const t = textOf(m); if (!t) { empty++; continue; }
         for (const line of t.split("\n")) {
           try { await BET.line(line, m); } catch (e) { log("betting:", e.message); }

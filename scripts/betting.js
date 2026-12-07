@@ -168,7 +168,7 @@ function pickPilot(m, q) {
   const pre = all.filter(n => lc(n).startsWith(t)); if (pre.length === 1) return pre[0];
   const sub = all.filter(n => lc(n).includes(t)); return sub.length === 1 ? sub[0] : null;
 }
-async function chatBet(who, rest, msg) {
+async function chatBet(who, rest, msg, discordId) {   // discordId: typed in Discord, the linked account bets
   const open = Object.values(B.open).filter(m => m.status === "open" && !m.kill && Date.now() < m.closes).sort((x, y) => y.closes - x.closes);
   const say = t => post({ description: `[BET] ${who}: ${t}`.replace(/\*\*/g, "").replace(/`/g, ""), color: 0x5b9bff });   // plain text: the relay echoes #betting into game chat, where emoji show as "?"
   const words = rest.trim().split(/\s+/).filter(Boolean);
@@ -183,7 +183,8 @@ async function chatBet(who, rest, msg) {
     const T = kind === "mvp" ? "mvp" : kind === "lvp" ? "lvp" : "dkill";
     key = `${T}:${m.map[lc(n)] || lc(n)}`; what = `${n} ${T === "mvp" ? "MVP" : T === "lvp" ? "LVP" : "deciding kill"}`;
   } else { const k = "u:" + lc(who); if (Date.now() - (HELP[k] || 0) < 5 * 6e4) return; HELP[k] = Date.now(); return say("use !bet A 100, !bet B 100, !bet mvp <pilot> 100, !bet dec <pilot> 100 or !bet lvp <pilot> 100."); }
-  try { const r = await sb("POST", "rpc/place_option_pilot", { p_pilot: who, p_market: m.id, p_option: key, p_stake: stake });
+  try { const r = discordId ? await sb("POST", "rpc/place_option_discord", { p_discord_id: discordId, p_market: m.id, p_option: key, p_stake: stake })
+                            : await sb("POST", "rpc/place_option_pilot", { p_pilot: who, p_market: m.id, p_option: key, p_stake: stake });
     await say(`OK ${Number(r.stake).toLocaleString("en-US")} on ${r.label} @${r.odds} -> pays ${Number(r.to_win).toLocaleString("en-US")}. ${Number(r.balance).toLocaleString("en-US")} credits left.`); log("game bet", who, key, stake); }
   catch (e) { const t = String(e.message).replace(/^supabase \d+: /, ""); let j = null; try { j = JSON.parse(t); } catch (x) {} await say(`NOT placed: ${((j && j.message) || t).slice(0, 200)} (${what})`); }
 }
@@ -196,9 +197,23 @@ async function chatCredits(who) {
   const open = (L || []).map(x => `${f(x.stake)} on ${x.label} @${x.odds}`).join(" | ");
   await post({ description: `[BET] ${b[0].name}: ${f(b[0].balance)} credits${open ? `. Open bets: ${open}` : ". No open bets."}`, color: 0x5b9bff });
 }
+// "!bet …" or "!credits" typed in Discord (#discobot or #betting): the author's linked Discord account is the bettor
+async function discordCmd(msg) {
+  if (!on() || !msg || !msg.author || msg.author.bot || msg.webhook_id) return false;
+  const t = String(msg.content || "").replace(/<a?:\w+:\d+>/g, "").trim(); if (!/^!(bet|credits?)\b/i.test(t)) return false;
+  await load();
+  const uid = msg.author.id, shown = msg.member && msg.member.nick || msg.author.global_name || msg.author.username || "you";
+  let who = shown; try { const c = await sb("POST", "rpc/credits_for_discord", { p_discord_id: uid }); if (c && c.pilot) who = c.pilot; } catch (e) {}
+  if (/^!credits?\b/i.test(t)) {
+    const k = "c:" + uid; if (Date.now() - (HELP[k] || 0) < 30000) return true; HELP[k] = Date.now();
+    if (who === shown) { await post({ description: `[BET] ${shown}: link your Discord to your pilot on the Playbook (Account page) to see your credits.`, color: 0x5b9bff }); return true; }
+    await chatCredits(who); return true;
+  }
+  await chatBet(who, t.replace(/^!bet\b/i, ""), msg, uid); return true;
+}
 async function line(text, msg) {
   if (!on()) return; const clean = String(text).replace(/<a?:\w+:\d+>/g, "").replace(/\*\*|__|`/g, "").replace(/\\(.)/g, "$1").replace(/[\u200b-\u200d\ufeff]/g, "").replace(/^\s*>\s+/, "").trim();
-  if (/!bet/i.test(clean) && !BETCMD.test(clean)) log("game bet line not understood:", JSON.stringify(clean).slice(0, 120));
+  if (/!bet/i.test(clean) && !BETCMD.test(clean) && !/\(from /.test(clean)) log("game bet line not understood:", JSON.stringify(clean).slice(0, 120));
   const cr = clean.match(CREDCMD); if (cr) { try { await chatCredits(cr[1].trim()); } catch (e) { log("credits:", e.message); } return; }
   const c = clean.match(BETCMD); if (c) { await load(); try { await chatBet(c[1].trim(), c[2], msg); } catch (e) { log("game bet:", e.message); } return; }
   if (/^[^>]{1,40}>/.test(clean)) return;   // other chat lines (and fake kill lines typed in chat) never close a market
@@ -270,4 +285,4 @@ async function settle(g, feed) {
       ...lost.slice(0, 12).map(b => `❌ ${md(b.pilot)} ${md(b.label)} −${f(b.stake)}`),
       ...vd.slice(0, 6).map(b => `↩️ ${md(b.pilot)} ${md(b.label)} ${f(b.stake)} refunded`)].join("\n").slice(0, 3900) }, null, ment ? { content: ment.slice(0, 1900), allowed_mentions: { users: ids.slice(0, 50) } } : null);
 }
-module.exports = { open, line, tick, settle, on, options, stats, judge, _B: B, KILL };
+module.exports = { open, line, tick, settle, on, discordCmd, options, stats, judge, _B: B, KILL };
