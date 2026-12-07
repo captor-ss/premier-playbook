@@ -264,13 +264,19 @@ async function checkWelcome(I) {
 }
 
 /* ---------- online alert: the zone is filling up and no 4v4 is running ---------- */
-const AL = { at: 0, armed: true, last: 0, lastStart: 0 };
-async function checkAlert() {
+// only when the zone is really filling up: armed only after the count has been low (a restart mid-session starts disarmed),
+// the count must be rising (3+ above its lowest of the last 30 min) and no prac may have ended in the last 45 min
+const AL = { at: 0, armed: false, last: 0, lastStart: 0, hist: [] };
+async function checkAlert(I) {
   if (!ALERT || Date.now() - AL.at < ALERT_S * 1000) return;
   AL.at = Date.now();
   let n; try { const r = await fetch("https://auth.subspacereloaded.com/playercount", { headers: { "User-Agent": "premier-playbook-preview/1.0" }, signal: AbortSignal.timeout(15000) }); n = +(await r.json()).playercount; } catch (e) { return; }
   if (!isFinite(n)) return;
+  AL.hist.push([Date.now(), n]); AL.hist = AL.hist.filter(x => Date.now() - x[0] < 30 * 6e4);
   if (n <= ALERT_RESET) { AL.armed = true; return; }
+  const low = Math.min(...AL.hist.map(x => x[1])); if (n < low + 3) return;
+  const lastEnd = I && I.M && I.M.length ? Math.max(...I.M.slice(-20).map(m => Date.parse(String(m.at || "").replace(/Z$/, ":00Z")) || 0)) : 0;
+  if (Date.now() - lastEnd < 45 * 6e4) return;
   if (!AL.armed || n < ALERT_AT || Date.now() - AL.last < ALERT_COOL_H * 36e5 || Date.now() - AL.lastStart < ALERT_QUIET_MIN * 6e4) return;
   AL.armed = false; AL.last = Date.now();
   const extra = ALERT_ROLE ? { content: `<@&${ALERT_ROLE}>`, allowed_mentions: { roles: [ALERT_ROLE] } } : {};
@@ -339,7 +345,7 @@ async function loop(minutes) {
       if (Date.now() - at > DATA_MIN * 6e4) { try { I = await loadData(); } catch (e) {} at = Date.now(); }
       try { await checkResults(false); } catch (e) { log("results:", e.message); }
       try { await checkWelcome(I); } catch (e) { log("welcome:", e.message); }
-      try { await checkAlert(); } catch (e) { log("alert:", e.message); }
+      try { await checkAlert(I); } catch (e) { log("alert:", e.message); }
       try { const lg = R.games[R.games.length - 1]; if (lg && Date.now() - Date.parse(lg.at) > SESSION_GAP * 6e4 && !Object.keys(R.wait).length) await wrapUp(results()); } catch (e) { log("wrap-up:", e.message); }
       if (BET_CH) { try { const BL = await dget(`/channels/${BET_CH}/messages?after=${betLast}&limit=50`); if (BL && BL.length) { BL.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)); betLast = BL[BL.length - 1].id; for (const bm of BL) { try { await BET.discordCmd(bm); } catch (e) { log("betting:", e.message); } } } } catch (e) { if (/403|404/.test(e.message)) { log("#betting not readable by the bot:", e.message); BET_CH = ""; } } }
       const L = await dget(`/channels/${CHANNEL}/messages?after=${last}&limit=100`); if (!L || !L.length) continue;
