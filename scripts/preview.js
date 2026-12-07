@@ -188,7 +188,14 @@ async function checkResults(force) {
   R.at = Date.now();
   const L = await X.get("/matches?type=svs-4v4"), ids = ((L && L.matches) || []).filter(m => m.gameType === "svs-4v4").map(m => +String(m.matchId).split("-").pop()).filter(n => n > 0);
   if (!ids.length) return;
-  if (R.last == null) { R.last = Math.max(...ids); log("results from game", R.last); return; }
+  if (R.last == null) {
+    R.last = Math.max(...ids); log("results from game", R.last);
+    // catch up: open bets on games that ended while no watcher was running (e.g. a restart) are settled now, no posts here
+    for (const id of ids.filter(n => n > R.last - 12).sort((a, b) => a - b)) {
+      try { const res = X.toGame(await X.get("/matches/svs-4v4-" + id)); if (res.g && res.g.P.length === 8) await BET.settle({ ...res.g, id }, res.feed); } catch (e) {}
+    }
+    return;
+  }
   ids.filter(n => n > R.last).forEach(n => { if (!R.wait[n]) R.wait[n] = 0; });
   for (const id of Object.keys(R.wait).map(Number).sort((a, b) => a - b)) {
     let res; try { res = X.toGame(await X.get("/matches/svs-4v4-" + id)); } catch (e) { res = /^404 /.test(e.message) ? { skip: true } : { pending: true }; }

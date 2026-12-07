@@ -123,6 +123,9 @@ function embed(m, AL, feed) {
   if (st.clutch) lines.push(`🦸 **Clutch 1v${st.clutch.vs}:** ${link(st.clutch.n, nameOf(st.clutch.n))} was the last pilot standing for Team ${m.win} at ${clock(st.clutch.t)} and won it.`);
   if (left.length) lines.push("", `🚪 **Left early:** ${left.map(r => `${md(r[0])} (played ${r[13]} of ${m.dur})`).join(", ")} · stats count as played`);
   if (mvp) lines.push("", `⭐ **MVP:** ${link(mvp[0], nameOf(mvp[0]))} ${mvp[2]}/${mvp[3]}/${mvp[4]} (${mvp[2]} kill${+mvp[2] === 1 ? "" : "s"}, ${mvp[3]} death${+mvp[3] === 1 ? "" : "s"}, ${mvp[4]} assist${+mvp[4] === 1 ? "" : "s"}${+mvp[16] ? `, ${mvp[16]} solo` : ""})`);
+  // LVP: the lowest MVP score of all 8 (same formula), ties: bigger rating loss. Prac bets settle on this too.
+  const lvp = m.P.slice().sort((x, y) => mvpScore(x) - mvpScore(y) || (+x[15] || 0) - (+y[15] || 0))[0];
+  if (lvp) lines.push(`🐌 **LVP:** ${link(lvp[0], nameOf(lvp[0]))} ${lvp[2]}/${lvp[3]}/${lvp[4]} (lowest score of all 8: kills + assists − deaths)`);
   return { title: `Result · ${m.dur || ""}`.trim(), url: SITE + "#prac", description: lines.join("\n").slice(0, 3500), color: pct != null && pct < 47 ? 0xff5a5a : 0x3ad17a, footer: { text: "K/D/A (rating ±) · Rep forced repels · Dmg dealt/taken k · Eff efficiency · Xch dmg exchange · Leth lethal k · W.R/K wasted repels/rockets · playbook.ssrl.gg" } };
 }
 
