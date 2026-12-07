@@ -151,7 +151,17 @@ function results() {
   try { SR = SR || { ...require("./prac_sync.js"), ...require("./result.js") }; } catch (e) { log("results off:", e.message); SR = false; }
   return SR;
 }
-const R = { last: null, wait: {}, at: 0, games: [], starts: [] };
+const R = { last: null, wait: {}, at: 0, games: [], starts: [], done: [] };
+// prac.json is a few minutes behind: add the results this watcher has already seen (streak, rating, record) on top of it
+function freshI(I) {
+  const lastId = I.M && I.M.length ? Math.max(...I.M.map(m => +m.id || 0)) : 0;
+  const newer = R.done.filter(g => +g.id > lastId).sort((a, b) => a.id - b.id); if (!newer.length) return I;
+  const pl = { ...I.pl };
+  newer.forEach(g => g.P.forEach(r => { const k = I.key(r[0]), o0 = pl[k]; const o = o0 ? { ...o0 } : { n: r[0], g: 0, w: 0, streak: 0, rating: null, last: [], g7: 0, w7: 0 };
+    const won = r[1] === g.win; o.g++; o.w += won ? 1 : 0; o.g7 = (o.g7 || 0) + 1; o.w7 = (o.w7 || 0) + (won ? 1 : 0);
+    o.streak = won ? (o.streak > 0 ? o.streak + 1 : 1) : (o.streak < 0 ? o.streak - 1 : -1); if (r[14] != null) o.rating = +r[14]; pl[k] = o; }));
+  return { ...I, pl };
+}
 // the game lists the teams in its own order; turn the result round when the preview had them the other way
 function asPreview(g) {
   const A = g.P.filter(r => r[1] === "A").map(r => String(r[0]).toLowerCase()), Bn = g.P.filter(r => r[1] === "B").map(r => String(r[0]).toLowerCase());
@@ -203,14 +213,14 @@ async function checkResults(force) {
     R.last = Math.max(...ids); log("results from game", R.last);
     // catch up: open bets on games that ended while no watcher was running (e.g. a restart) are settled now, no posts here
     for (const id of ids.filter(n => n > R.last - 12).sort((a, b) => a - b)) {
-      try { const res = X.toGame(await X.get("/matches/svs-4v4-" + id)); if (res.g && res.g.P.length === 8) await BET.settle({ ...res.g, id }, res.feed); } catch (e) {}
+      try { const res = X.toGame(await X.get("/matches/svs-4v4-" + id)); if (res.g && res.g.P.length === 8) { R.done.push({ ...res.g, id }); await BET.settle({ ...res.g, id }, res.feed); } } catch (e) {}
     }
     return;
   }
   ids.filter(n => n > R.last).forEach(n => { if (!R.wait[n]) R.wait[n] = 0; });
   for (const id of Object.keys(R.wait).map(Number).sort((a, b) => a - b)) {
     let res; try { res = X.toGame(await X.get("/matches/svs-4v4-" + id)); } catch (e) { res = /^404 /.test(e.message) ? { skip: true } : { pending: true }; }
-    if (res.g && res.g.P.length === 8) { const g0 = { ...res.g, id }, g = asPreview(g0), e = X.embed(g, ALIASES || {}, res.feed); R.games.push(g); LIVE.list.shift(); e.description += series(g); await post(e); log("posted result:", id, res.g.score.join("-")); delete R.wait[id]; try { await BET.settle(g0, res.feed); } catch (e) { log("betting:", e.message); } }
+    if (res.g && res.g.P.length === 8) { const g0 = { ...res.g, id }; try { g0.gameMvp = await BET.gameMvp(id); } catch (e) {} const g = asPreview(g0), e = X.embed(g, ALIASES || {}, res.feed); R.games.push(g); R.done.push(g0); R.done = R.done.slice(-30); LIVE.list.shift(); e.description += series(g); await post(e); log("posted result:", id, res.g.score.join("-")); delete R.wait[id]; try { await BET.settle(g0, res.feed); } catch (e) { log("betting:", e.message); } }
     else if (res.skip || res.g || ++R.wait[id] > RESULT_TRIES) delete R.wait[id];
     R.last = Math.max(R.last, id);
   }
@@ -344,10 +354,11 @@ async function loop(minutes) {
           if (!QUEUES.test(mt.queue)) continue;
           AL.lastStart = Date.now();
           R.starts.push({ A: mt.A.map(x => x.toLowerCase()), B: mt.B.map(x => x.toLowerCase()), t: Date.now() }); R.starts = R.starts.filter(x => Date.now() - x.t < 3 * 36e5).slice(-20);
-          try { await BET.open(mt, I, m); } catch (e) { log("betting:", e.message); }
           try { await checkResults(true); } catch (e) {}   // the last game's result goes out before the next preview
-          await post(build(mt, I)); sent++;
-          try { await liveAlerts(mt, I); } catch (e) { log("live alert:", e.message); } log("posted preview:", mt.A.join(", "), "vs", mt.B.join(", "));
+          const IF = freshI(I);   // streaks and ratings including the games of the last minutes (prac.json lags a few minutes)
+          try { await BET.open(mt, IF, m); } catch (e) { log("betting:", e.message); }
+          await post(build(mt, IF)); sent++;
+          try { await liveAlerts(mt, IF); } catch (e) { log("live alert:", e.message); } log("posted preview:", mt.A.join(", "), "vs", mt.B.join(", "));
         }
       }
       if (empty > 20 && !sent && empty === seen) { log("messages arrive without text: turn on Message Content Intent for the bot"); empty = 0; seen = 0; }

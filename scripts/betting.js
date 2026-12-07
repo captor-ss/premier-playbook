@@ -76,7 +76,7 @@ const lc = s => String(s).trim().toLowerCase();
 // LVP = the lowest MVP score of all 8 pilots (kills + 0.7 assists - 0.4 deaths + 0.3 solo); ties: bigger rating loss
 const lvpOf = (m, X, feed) => { const r = X.lvpOf ? X.lvpOf(m, feed) : null; return r ? r.n : null; };   // result.js: lowest MVP score, first one out −1.5
 function stats(I) {
-  if (B.st && B.stFor === I) return B.st;
+  if (B.st && B.stFor === I.M) return B.st;
   const X = res(), M = (I.M || []).filter(m => m.P && m.P.length === 8 && m.win).slice(-1500);
   const P = {}, get = k => P[k] = P[k] || { g: 0, w: 0, mvp: 0, dk: 0, lvp: 0, gains: [] };
   const sc = { fav: {}, dog: {} }, gainsAll = [], gainsNew = []; let dkGames = 0;
@@ -86,11 +86,12 @@ function stats(I) {
     const aw = avg(m.win), al = avg(m.win === "A" ? "B" : "A"), fav = aw == null || al == null || aw >= al ? "fav" : "dog";
     const L = m.win === "A" ? (m.score || [])[1] : (m.score || [])[0], b = m.ff ? "ff" : (BUCKETS.find(x => x[2](+L)) || [null])[0];
     if (b) sc[fav][b] = (sc[fav][b] || 0) + 1;
-    m.P.forEach(r => { const o = get(I.key(r[0])); o.g++; if (r[1] === m.win) { o.w++; if (r[15] != null) { o.gains.push(+r[15]); gainsAll.push(+r[15]); if (o.g <= 20) gainsNew.push(+r[15]); } } });
+    m.P.forEach(r => { const o = get(I.key(r[0])); (o.msL = o.msL || []).push(Math.max(0, (+r[2] || 0) + 0.6 * (+r[4] || 0) + (+r[6] || 0) / 8 + (+r[5] || 0) / 3 - 0.4 * (+r[3] || 0))); o.g++; if (r[1] === m.win) { o.w++; if (r[15] != null) { o.gains.push(+r[15]); gainsAll.push(+r[15]); if (o.g <= 20) gainsNew.push(+r[15]); } } });
     if (X) { const oc = X.outcome(m, (I.feed || {})[String(m.id)]); if (oc.mvp) get(I.key(oc.mvp)).mvp++; if (oc.dkill) { get(I.key(oc.dkill)).dk++; dkGames++; } }
     if (X) { const lv = lvpOf(m, X, (I.feed || {})[String(m.id)]); if (lv) get(I.key(lv)).lvp++; }
   });
-  B.st = { P, sc, gainsAll: gainsAll.slice(-600), gainsNew: gainsNew.slice(-600), dkShare: M.length ? Math.min(1, dkGames / M.length) : 0.9 }; B.stFor = I;
+  Object.values(P).forEach(o => { const L = (o.msL || []).slice(-30); o.ms = L.length ? L.reduce((a, b) => a + b, 0) / L.length : null; });
+  B.st = { P, sc, gainsAll: gainsAll.slice(-600), gainsNew: gainsNew.slice(-600), dkShare: M.length ? Math.min(1, dkGames / M.length) : 0.9 }; B.stFor = I.M;
   return B.st;
 }
 function options(mt, I, p, s) {
@@ -101,8 +102,8 @@ function options(mt, I, p, s) {
   add("winner:A", "winner", "Team A wins", "A", p, mo); add("winner:B", "winner", "Team B wins", "B", 1 - p, mo);
   ["A", "B"].forEach(sd => { const d = S.sc[pS[sd] >= 0.5 ? "fav" : "dog"], keys = ["0-5", "6-7", "8-9", "10-11", "ff"], tot = keys.reduce((a, k) => a + (d[k] || 0) + 1, 0);
     keys.forEach(k => add(`score:${sd}:${k}`, "score", `Team ${sd} wins ${k === "ff" ? "by forfeit" : (BUCKETS.find(x => x[0] === k) || [])[1]}`, sd, pS[sd] * ((d[k] || 0) + 1) / tot)); });
-  ["A", "B"].forEach(sd => { const w = T[sd].map(n => { const o = st(I.key(n)); return (o.mvp + 1) / (o.w + 4); }), tot = w.reduce((a, b) => a + b, 0);
-    T[sd].forEach((n, i) => add(`mvp:${I.key(n)}`, "mvp", `${n} is MVP`, sd, pS[sd] * w[i] / tot)); });
+  { const mw = []; ["A", "B"].forEach(sd => T[sd].forEach(n => { const o = st(I.key(n)); mw.push([n, sd, Math.pow(Math.max(0.5, o.ms || 3), 2) * (0.75 + 0.5 * pS[sd])]); }));
+    const mt = mw.reduce((a, x) => a + x[2], 0); mw.forEach(([n, sd, w]) => add(`mvp:${I.key(n)}`, "mvp", `${n} is MVP`, sd, w / mt)); }
   { const lw = []; ["A", "B"].forEach(sd => T[sd].forEach(n => { const o = st(I.key(n)); lw.push([n, sd, ((o.lvp + 1) / (o.g + 8)) * (1.6 - pS[sd])]); }));
     const lt = lw.reduce((a, x) => a + x[2], 0); lw.forEach(([n, sd, w]) => add(`lvp:${I.key(n)}`, "lvp", `${n} is LVP`, sd === "A" ? "B" : "A", w / lt)); }
   const dw = []; ["A", "B"].forEach(sd => T[sd].forEach(n => { const o = st(I.key(n)); dw.push([n, sd, ((o.dk + 0.5) / (o.g + 4)) * (0.6 + pS[sd])]); }));
@@ -160,12 +161,25 @@ async function open(mt, I, msg) {
       `⭐ **MVP:** ${top("mvp", 4)}`, `🎯 **Deciding kill:** ${top("dkill", 4)}`, `🐌 **LVP** (worst of all 8, first one out counts extra; in the prac? only the other team): ${top("lvp", 4).replace(/ is LVP/g, "")}`, ...(props.length ? [`🔥 **Streaks & tiers:** ${props.join(" · ")}`] : []),
       `📊 **Score:** [all scores and every pilot](${SITE}#betting)`, "",
       ...(unr.length ? [`⚠️ **Unranked:** ${unr.map(md).join(", ")}: counted as an average pilot, so the odds are less sure. Max ${+s.unrated_max_stake || 100} per bet.`, ""] : []),
-      `⏱ Closes at the **first kill** or ${+s.close_s || 90} s after the start (<t:${Math.floor(closeMs / 1000)}:T>). Bets after the first kill are refunded. In the prac yourself? Only bets on your own side. MVP/LVP = the Playbook's (best/worst score of the prac, MVP from the winning side, the first one out counts extra for LVP), not the game's.${BOT && CH ? "\n🖱 **Bet right here:** buttons for the winner, menus for the rest (you need your Discord linked on the Playbook)." : ""}`].join("\n").slice(0, 3900) }, BOT && CH ? comps(id, O) : null);
+      `⏱ Closes at the **first kill** or ${+s.close_s || 90} s after the start (<t:${Math.floor(closeMs / 1000)}:T>). Bets after the first kill are refunded. In the prac yourself? Only bets on your own side. MVP = the game's MVP (as on the match page, either team). LVP = the Playbook's (worst score of all 8, the first one out counts extra).${BOT && CH ? "\n🖱 **Bet right here:** buttons for the winner, menus for the rest (you need your Discord linked on the Playbook)." : ""}`].join("\n").slice(0, 3900) }, BOT && CH ? comps(id, O) : null);
   if (msgId) { B.open[id].msg = msgId; B.open[id].body = null; try { await sb("PATCH", `bet_markets?id=eq.${encodeURIComponent(id)}`, { discord_msg: msgId }, "return=minimal"); } catch (e) {} }
 }
 async function lockMsg(m, why) {
   if (!BOT || !CH || !m.msg || m.locked) return; m.locked = true;
   try { await botApi("PATCH", `/channels/${CH}/messages/${m.msg}`, { components: [], content: `${why} · results after the prac` }); } catch (e) { log("lock:", e.message); }
+}
+// the game's own MVP: the match page says it in its card text ("… MVP the seven year itch")
+async function gameMvp(id) {
+  if (!id) return null;
+  for (let t = 0; t < 3; t++) {
+    try { const r = await fetch(`https://subspacereloaded.com/matches/svs-4v4-${id}?t=${Date.now()}`, { headers: { "User-Agent": "premier-playbook-sync/1.0 (+https://playbook.ssrl.gg)" }, signal: AbortSignal.timeout(20000) });
+      if (r.ok) { const h = await r.text(), mm = h.match(/<meta[^>]+(?:property|name)="(?:og|twitter):image:alt"[^>]*content="([^"]*)"/i) || h.match(/<meta[^>]+content="([^"]*)"[^>]*(?:property|name)="(?:og|twitter):image:alt"/i);
+        const txt = mm ? mm[1].replace(/&amp;/g, "&").replace(/&#39;|&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">") : "";
+        const n = (txt.match(/MVP\s+(.+?)\s*$/) || [])[1]; if (n) return n.trim(); }
+    } catch (e) {}
+    await new Promise(r => setTimeout(r, 4000));
+  }
+  return null;
 }
 const KILL = /^(.+?)\s+kb\s+(.+?)\s*\(\d+\s*dmg\)/i;
 /* ---------- in-game chat: "Name> !bet A 100", "!bet B 250", "!bet mvp <pilot> 100", "!bet dec <pilot> 100" ----------
@@ -288,6 +302,7 @@ async function settle(g, feed) {
   const m = best.m, win = best.flip ? (g.win === "A" ? "B" : "A") : g.win;
   // the game's own sides may be the other way round from #discobot: score and options are read in the market's A/B
   const gm = best.flip ? { ...g, score: [(g.score || [])[1], (g.score || [])[0]], win, P: g.P.map(r => [r[0], r[1] === "A" ? "B" : "A", ...r.slice(2)]) } : g;
+  if (!gm.gameMvp) { const n = g.gameMvp || await gameMvp(g.id); if (n) gm.gameMvp = n; }
   const J = judge(m, gm, win, feed);
   let r; try { r = await sb("POST", "rpc/settle_options", { p_market: m.id, p_winner: win, p_keys: J.keys, p_void: J.vd, p_game: g.id || null }); } catch (e) { return log("settle:", e.message); }
   delete B.open[m.id]; log("settled", m.id, "winner", win, J.keys.join(","), J.vd.length ? "void " + J.vd.join(",") : "", JSON.stringify(r));
@@ -310,4 +325,4 @@ async function settle(g, feed) {
       ...lost.slice(0, 12).map(b => `❌ ${md(b.pilot)} ${md(b.label)} −${f(b.stake)}`),
       ...vd.slice(0, 6).map(b => `↩️ ${md(b.pilot)} ${md(b.label)} ${f(b.stake)} refunded`)].join("\n").slice(0, 3900) }, null, ment ? { content: ment.slice(0, 1900), allowed_mentions: { users: ids.slice(0, 50) } } : null);
 }
-module.exports = { open, line, tick, settle, on, discordCmd, options, stats, judge, _B: B, KILL };
+module.exports = { open, line, tick, settle, on, discordCmd, gameMvp, options, stats, judge, _B: B, KILL };

@@ -98,7 +98,9 @@ function embed(m, AL, feed) {
   const dur = (s => { const [a, b] = String(s || "0:0").split(":").map(Number); return a * 60 + b; });
   const left = m.P.filter(r => dur(m.dur) && dur(r[13]) < dur(m.dur) - 60 && (+r[3] || 0) < 3);
   const st = story(m, feed || m.feed);
-  const mvp = W.slice().sort((x, y) => mvpScore(y) - mvpScore(x) || (+y[15] || 0) - (+x[15] || 0))[0];
+  // MVP: the game's own MVP (from the match page) when known, else the Playbook's (best score on the winning side)
+  const gm = m.gameMvp && m.P.find(r => String(r[0]).toLowerCase() === String(m.gameMvp).toLowerCase());
+  const mvp = gm || W.slice().sort((x, y) => mvpScore(y) - mvpScore(x) || (+y[15] || 0) - (+x[15] || 0))[0];
   const row = L => L.map(r => `${link(r[0], nameOf(r[0]))} ${r[2]}/${r[3]}/${r[4]}${r[15] != null ? ` (${+r[15] >= 0 ? "+" : ""}${r[15]})` : ""}`).join(" · ");
   const lines = [head, "", `**Team A**${m.win === "A" ? " 🏆" : ""}: ${row(A)}`, `**Team B**${m.win === "B" ? " 🏆" : ""}: ${row(B)}`];
   const bx = box(null, n => n);
@@ -159,7 +161,8 @@ function lvpOf(m, feed) {
 // what bets settle on: MVP (as in the post) and the deciding kill (first knockout; on a teamkill the enemy with the most damage)
 function outcome(m, feed) {
   const W = m.P.filter(r => r[1] === m.win);
-  const mvp = W.slice().sort((x, y) => mvpScore(y) - mvpScore(x) || (+y[15] || 0) - (+x[15] || 0))[0];
+  const gm = m.gameMvp && m.P.find(r => String(r[0]).toLowerCase() === String(m.gameMvp).toLowerCase());
+  const mvp = gm || W.slice().sort((x, y) => mvpScore(y) - mvpScore(x) || (+y[15] || 0) - (+x[15] || 0))[0];
   let dkill = null; const fo = firstOut(m, feed);
   if (fo) { const side = {}; m.P.forEach(r => side[r[0]] = r[1]);
     const cr = Array.isArray(fo[3]) ? fo[3] : [], vSide = side[fo[2]], tk = !!side[fo[1]] && side[fo[1]] === vSide;
