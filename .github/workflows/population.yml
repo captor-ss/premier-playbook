@@ -30,7 +30,7 @@ on:
         default: false
   push:
     branches: [main]
-    paths: [".github/workflows/population.yml", "scripts/prac_sync.js", "scripts/export_build.js", "scripts/highlights.js", "scripts/leaderboard.js", "scripts/community.js", "scripts/signups.js", "scripts/rules_watch.js", "scripts/topstats.js", "scripts/topstats_core.js", "scripts/boards.js", "scripts/zone.js", "scripts/zone_core.js", "scripts/credits_sync.js"]
+    paths: [".github/workflows/population.yml", "scripts/prac_sync.js", "scripts/export_build.js", "scripts/highlights.js", "scripts/leaderboard.js", "scripts/community.js", "scripts/signups.js", "scripts/rules_watch.js", "scripts/topstats.js", "scripts/topstats_core.js", "scripts/boards.js", "scripts/zone.js", "scripts/zone_core.js", "scripts/credits_sync.js", "scripts/weekly_bets.js"]
 concurrency:
   group: zone-prac
   cancel-in-progress: false
@@ -81,6 +81,7 @@ jobs:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           CREDITS_PILOTS: ${{ vars.CREDITS_PILOTS || 'all' }}
           CREDITS_NOW: ${{ github.event.inputs.credits_now || 'false' }}
+          BETTING_WEBHOOK: ${{ secrets.BETTING_WEBHOOK }}
         run: |
           git config user.name "Claude"
           git config user.email "noreply@anthropic.com"
@@ -88,6 +89,8 @@ jobs:
             start=$(date +%s)
             SAMPLES=1 GAP=0 timeout 60 python3 scripts/pop_sample.py || true
             timeout 180 node scripts/prac_sync.js || true
+            # Weekly Playbook bets: odds from the newest pracs, pause / reopen, settle at the end of the week (scripts/weekly_bets.js)
+            timeout 90 node scripts/weekly_bets.js || true
             # Discord highlights: new streaks, flawless pracs, new tiers and ladder changes (state in highlights_state.json)
             timeout 60 node scripts/highlights.js || true
             # Daily prac ladder post to #leaderboard after 09 UTC (state in leaderboard_state.json)
