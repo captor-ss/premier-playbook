@@ -151,6 +151,7 @@ function results() {
   try { SR = SR || { ...require("./prac_sync.js"), ...require("./result.js") }; } catch (e) { log("results off:", e.message); SR = false; }
   return SR;
 }
+const SELF = { id: null };
 const R = { last: null, wait: {}, at: 0, games: [], starts: [], done: [] };
 // prac.json is a few minutes behind: add the results this watcher has already seen (streak, rating, record) on top of it
 function freshI(I) {
@@ -335,6 +336,8 @@ async function loop(minutes) {
   // start from the newest message: nothing older is previewed
   let first = null; while (first === null) first = await dget(`/channels/${CHANNEL}/messages?limit=1`);
   let last = first[0] ? first[0].id : "0", seen = 0, sent = 0, empty = 0;
+  try { const me = await dget("/users/@me"); SELF.id = me && me.id; } catch (e) {}
+  BET.keyOf = n => I.key(n);   // in-game names (aliases too) → main pilot
   let BET_CH = process.env.BETTING_CHANNEL_ID || "", betLast = "0";
   if (BET_CH) { try { const b0 = await dget(`/channels/${BET_CH}/messages?limit=1`); betLast = b0 && b0[0] ? b0[0].id : "0"; } catch (e) { log("#betting not readable by the bot:", e.message); BET_CH = ""; } }
   log("watching channel from message", last);
@@ -342,7 +345,7 @@ async function loop(minutes) {
     await sleep((Object.values(BET._B.open).some(x => x.status === "open") ? 4 : POLL_S) * 1000);
     try { await BET.tick(); } catch (e) { log("betting:", e.message); }
     try {
-      if (Date.now() - at > DATA_MIN * 6e4) { try { I = await loadData(); } catch (e) {} at = Date.now(); }
+      if (Date.now() - at > DATA_MIN * 6e4) { try { I = await loadData(); } catch (e) {} at = Date.now(); BET.keyOf = n => I.key(n); }
       try { await checkResults(false); } catch (e) { log("results:", e.message); }
       try { await checkWelcome(I); } catch (e) { log("welcome:", e.message); }
       try { await checkAlert(I); } catch (e) { log("alert:", e.message); }
@@ -354,7 +357,9 @@ async function loop(minutes) {
         try { if (await BET.discordCmd(m)) continue; } catch (e) { log("betting:", e.message); }
         const t = textOf(m); if (!t) { empty++; continue; }
         for (const line of t.split("\n")) {
-          try { await BET.line(line, m); } catch (e) { log("betting:", e.message); }
+          // game chat / kill lines only from the relay (a bot that is not this watcher): a Discord user typing "Captor> !bet A 100"
+          // as a normal message must never count as Captor betting in game
+          if (m.author && m.author.bot && m.author.id !== SELF.id) { try { await BET.line(line, m); } catch (e) { log("betting:", e.message); } }
           if (!/match started/i.test(line)) continue;
           const mt = parse(line); if (!mt) { log("could not read:", line.slice(0, 120)); continue; }
           if (!QUEUES.test(mt.queue)) continue;

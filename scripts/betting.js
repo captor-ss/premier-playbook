@@ -197,7 +197,7 @@ async function chatBet(who, rest, msg, discordId) {   // discordId: typed in Dis
   const open = Object.values(B.open).filter(m => m.status === "open" && !m.kill && Date.now() < m.closes).sort((x, y) => y.closes - x.closes);
   const say = t => { const line = `[BET] ${who}: ${t}`.replace(/\*\*/g, "").replace(/`/g, ""); if (!discordId) gameSay(line); return post({ description: line, color: 0x5b9bff }); };   // plain text (game chat shows emoji as "?"); game bets also get the line back in game
   const words = rest.trim().split(/\s+/).filter(Boolean);
-  if (!words.length) { if (Date.now() - HELP.at > 10 * 6e4) { HELP.at = Date.now(); await post({ description: "[BET] From the game: !bet A 100 | !bet B 100 | !bet mvp <pilot> 100 | !bet dec <pilot> 100 | !bet lvp <pilot> 100 | !credits | !odds. Discord must be linked on the Playbook. In the prac? Only your own side (LVP: only the other team).", color: 0x5b9bff }); } return; }
+  if (!words.length) { if (Date.now() - HELP.at > 10 * 6e4) { HELP.at = Date.now(); await post({ description: "[BET] From the game: !bet A 100 | !bet B 100 | !bet mvp <pilot> 100 | !bet dec <pilot> 100 | !bet lvp <pilot> 100 | !credits | !odds. In the prac? Only your own side (LVP: only the other team).", color: 0x5b9bff }); } return; }
   if (!open.length) { const k = "n:" + lc(who); if (Date.now() - (HELP[k] || 0) < 60000) return; HELP[k] = Date.now(); return say("no prac is open for bets right now (they open at Match started, close at the first kill)."); }
   const m = open.find(x => [...x.a, ...x.b].includes(lc(who))) || open[0];
   let stake = 100; if (/^\d+$/.test(words[words.length - 1])) stake = +words.pop();
@@ -209,7 +209,7 @@ async function chatBet(who, rest, msg, discordId) {   // discordId: typed in Dis
     key = `${T}:${m.map[lc(n)] || lc(n)}`; what = `${n} ${T === "mvp" ? "MVP" : T === "lvp" ? "LVP" : "deciding kill"}`;
   } else { const k = "u:" + lc(who); if (Date.now() - (HELP[k] || 0) < 5 * 6e4) return; HELP[k] = Date.now(); return say("use !bet A 100, !bet B 100, !bet mvp <pilot> 100, !bet dec <pilot> 100 or !bet lvp <pilot> 100."); }
   try { const r = discordId ? await sb("POST", "rpc/place_option_discord", { p_discord_id: discordId, p_market: m.id, p_option: key, p_stake: stake })
-                            : await sb("POST", "rpc/place_option_pilot", { p_pilot: who, p_market: m.id, p_option: key, p_stake: stake });
+                            : await sb("POST", "rpc/place_option_pilot", { p_pilot: m.map[lc(who)] || (module.exports.keyOf ? module.exports.keyOf(who) : who), p_market: m.id, p_option: key, p_stake: stake });
     await say(`OK ${Number(r.stake).toLocaleString("en-US")} on ${r.label} @${r.odds} -> pays ${Number(r.to_win).toLocaleString("en-US")}. ${Number(r.balance).toLocaleString("en-US")} credits left.`); log("game bet", who, key, stake); }
   catch (e) { const t = String(e.message).replace(/^supabase \d+: /, ""); let j = null; try { j = JSON.parse(t); } catch (x) {} await say(`NOT placed: ${((j && j.message) || t).slice(0, 200)} (${what})`); }
 }
@@ -225,7 +225,7 @@ async function chatOdds(game) {
 }
 async function chatCredits(who, game) {
   const k = "c:" + lc(who); if (Date.now() - (HELP[k] || 0) < 30000) return; HELP[k] = Date.now();
-  const nm = encodeURIComponent(who), f = v => Number(v).toLocaleString("en-US");
+  const nm = encodeURIComponent(game && module.exports.keyOf ? module.exports.keyOf(who) : who), f = v => Number(v).toLocaleString("en-US");
   const [b, L] = await Promise.all([sb("GET", `pilot_credits?name=ilike.${nm}&select=name,balance`), sb("GET", `bets_public?pilot=ilike.${nm}&status=eq.open&select=label,stake,odds&order=created_at.desc&limit=5`)]);
   if (!b || !b[0]) return post({ description: `[BET] ${who}: no credits found for that name on the Playbook.`, color: 0x5b9bff });
   const open = (L || []).map(x => `${f(x.stake)} on ${x.label} @${x.odds}`).join(" | ");
