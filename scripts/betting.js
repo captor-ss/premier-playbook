@@ -51,9 +51,10 @@ function comps(id, O) {
     menu("mvp", "⭐ MVP: pick a pilot", O.filter(o => o.type === "mvp")), menu("dkill", "🎯 Deciding kill: pick a pilot", O.filter(o => o.type === "dkill")),
     menu("more", "🐌 LVP, score, streaks and tiers", O.filter(o => ["lvp", "score", "streak", "snap", "tier"].includes(o.type)))].filter(Boolean);
 }
-async function post(embed, components) {
+async function post(embed, components, extra) {
   const body = { username: "Playbook Bets", allowed_mentions: { parse: [] }, embeds: [{ color: 0xffd400, footer: { text: "credits only · play money, never real money · playbook.ssrl.gg" }, ...embed }] };
-  if (BOT && CH) { try { const r = await botApi("POST", `/channels/${CH}/messages`, { embeds: body.embeds, allowed_mentions: body.allowed_mentions, ...(components ? { components } : {}) }); return r && r.id; } catch (e) { log("bot post:", e.message); } }
+  if (extra) Object.assign(body, extra);
+  if (BOT && CH) { try { const r = await botApi("POST", `/channels/${CH}/messages`, { embeds: body.embeds, allowed_mentions: body.allowed_mentions, ...(body.content ? { content: body.content } : {}), ...(components ? { components } : {}) }); return r && r.id; } catch (e) { log("bot post:", e.message); } }
   if (!HOOK) return null;
   try { const r = await fetch(HOOK, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
     if (!r.ok) log("webhook answered", r.status); } catch (e) { log("post:", e.message); }
@@ -107,7 +108,7 @@ function options(mt, I, p, s) {
 
 async function load() {   // a new run picks up markets the last run left open
   if (B.loaded || !on()) return; B.loaded = true;
-  try { const L = await sb("GET", `bet_markets?status=in.(open,closed)&opened_at=gte.${new Date(Date.now() - 2 * 36e5).toISOString()}&select=*`);
+  try { const L = await sb("GET", `bet_markets?kind=eq.prac&status=in.(open,closed)&opened_at=gte.${new Date(Date.now() - 2 * 36e5).toISOString()}&select=*`);
     for (const m of L || []) { let O = []; try { O = await sb("GET", `bet_options?market_id=eq.${encodeURIComponent(m.id)}&select=key,type,label,side,odds`) || []; } catch (e) {}
       B.open[m.id] = mem(m.id, m.names_a, m.names_b, m.keys_a, m.keys_b, Date.parse(m.closes_at), +m.p_a, O, Date.parse(m.opened_at)); B.open[m.id].kill = !!m.first_kill_at; B.open[m.id].status = m.status; B.open[m.id].msg = m.discord_msg || null; }
     if (L && L.length) log("picked up", L.length, "open market(s)"); } catch (e) { log("load:", e.message); }
@@ -136,6 +137,7 @@ async function open(mt, I, msg) {
   try { await sb("POST", "bet_markets?on_conflict=id", row, "resolution=ignore-duplicates,return=minimal");
     await sb("POST", "bet_options?on_conflict=market_id,key", O.map(o => ({ market_id: id, ...o })), "resolution=ignore-duplicates,return=minimal"); } catch (e) { return log("open:", e.message); }
   B.open[id] = mem(id, mt.A, mt.B, ka, kb, closeMs, p, O, t0);
+  try { await sb("PATCH", "bet_markets?kind=eq.week&status=eq.open", { status: "closed", note: "paused: a prac is running" }, "return=minimal"); } catch (e) {}
   log("market", id, `A ${oa} / B ${ob}, ${O.length} options`);
   const q = (k, st) => `${SITE}#bet=${encodeURIComponent(id)}.${encodeURIComponent(k)}.${st}`;
   const top = (t, n) => O.filter(o => o.type === t).sort((x, y) => x.odds - y.odds).slice(0, n).map(o => `[${mdl(o.label.replace(/ is MVP| gets the deciding kill/, ""))} (${o.side}) @${o.odds}](${q(o.key, 50)})`).join(" · ");
@@ -147,7 +149,7 @@ async function open(mt, I, msg) {
       `⭐ **MVP:** ${top("mvp", 4)}`, `🎯 **Deciding kill:** ${top("dkill", 4)}`, `🐌 **LVP** (worst of all 8; in the prac? only the other team): ${top("lvp", 4).replace(/ is LVP/g, "")}`, ...(props.length ? [`🔥 **Streaks & tiers:** ${props.join(" · ")}`] : []),
       `📊 **Score:** [all scores and every pilot](${SITE}#betting)`, "",
       ...(unr.length ? [`⚠️ **Unranked:** ${unr.map(md).join(", ")}: counted as an average pilot, so the odds are less sure. Max ${+s.unrated_max_stake || 100} per bet.`, ""] : []),
-      `⏱ Closes at the **first kill** or ${+s.close_s || 90} s after the start (<t:${Math.floor(closeMs / 1000)}:T>). Bets after the first kill are refunded. In the prac yourself? Only bets on your own side.${BOT && CH ? "\n🖱 **Bet right here:** buttons for the winner, menus for the rest (you need your Discord linked on the Playbook)." : ""}`].join("\n").slice(0, 3900) }, BOT && CH ? comps(id, O) : null);
+      `⏱ Closes at the **first kill** or ${+s.close_s || 90} s after the start (<t:${Math.floor(closeMs / 1000)}:T>). Bets after the first kill are refunded. In the prac yourself? Only bets on your own side. MVP/LVP = the Playbook's (best/worst score of the prac, MVP from the winning side), not the game's.${BOT && CH ? "\n🖱 **Bet right here:** buttons for the winner, menus for the rest (you need your Discord linked on the Playbook)." : ""}`].join("\n").slice(0, 3900) }, BOT && CH ? comps(id, O) : null);
   if (msgId) { B.open[id].msg = msgId; B.open[id].body = null; try { await sb("PATCH", `bet_markets?id=eq.${encodeURIComponent(id)}`, { discord_msg: msgId }, "return=minimal"); } catch (e) {} }
 }
 async function lockMsg(m, why) {
@@ -159,7 +161,7 @@ const KILL = /^(.+?)\s+kb\s+(.+?)\s*\(\d+\s*dmg\)/i;
    The relay copies public game chat into #discobot, so the name before ">" is the logged-in pilot. Only these three bet types
    can be placed from the game. A pilot in the prac can only pick their own team (and own teammates or themselves for mvp/dec).
    The answer goes to #betting (the game has no way back). Stake left out = 100. */
-const BETCMD = /^\s*([^>]{1,40}?)>\s*!bet\b\s*(.*)$/i, HELP = { at: 0 };
+const BETCMD = /^\s*([^>]{1,40}?)>\s*!bet\b\s*(.*)$/i, CREDCMD = /^\s*([^>]{1,40}?)>\s*!credits?\b/i, HELP = { at: 0 };
 function pickPilot(m, q) {
   const all = [...m.na, ...m.nb], t = lc(q).replace(/\s+/g, " "); if (!t) return null;
   const exact = all.filter(n => lc(n) === t); if (exact.length === 1) return exact[0];
@@ -170,7 +172,7 @@ async function chatBet(who, rest, msg) {
   const open = Object.values(B.open).filter(m => m.status === "open" && !m.kill && Date.now() < m.closes).sort((x, y) => y.closes - x.closes);
   const say = t => post({ description: `[BET] ${who}: ${t}`.replace(/\*\*/g, "").replace(/`/g, ""), color: 0x5b9bff });   // plain text: the relay echoes #betting into game chat, where emoji show as "?"
   const words = rest.trim().split(/\s+/).filter(Boolean);
-  if (!words.length) { if (Date.now() - HELP.at > 10 * 6e4) { HELP.at = Date.now(); await post({ description: "[BET] From the game: !bet A 100 | !bet B 100 | !bet mvp <pilot> 100 | !bet dec <pilot> 100 | !bet lvp <pilot> 100. Discord must be linked on the Playbook. In the prac? Only your own side (LVP: only the other team).", color: 0x5b9bff }); } return; }
+  if (!words.length) { if (Date.now() - HELP.at > 10 * 6e4) { HELP.at = Date.now(); await post({ description: "[BET] From the game: !bet A 100 | !bet B 100 | !bet mvp <pilot> 100 | !bet dec <pilot> 100 | !bet lvp <pilot> 100 | !credits. Discord must be linked on the Playbook. In the prac? Only your own side (LVP: only the other team).", color: 0x5b9bff }); } return; }
   if (!open.length) return say("no prac is open for bets right now (bets close at the first kill).");
   const m = open.find(x => [...x.a, ...x.b].includes(lc(who))) || open[0];
   let stake = 100; if (/^\d+$/.test(words[words.length - 1])) stake = +words.pop();
@@ -185,9 +187,19 @@ async function chatBet(who, rest, msg) {
     await say(`OK ${Number(r.stake).toLocaleString("en-US")} on ${r.label} @${r.odds} -> pays ${Number(r.to_win).toLocaleString("en-US")}. ${Number(r.balance).toLocaleString("en-US")} credits left.`); log("game bet", who, key, stake); }
   catch (e) { const t = String(e.message).replace(/^supabase \d+: /, ""); let j = null; try { j = JSON.parse(t); } catch (x) {} await say(`NOT placed: ${((j && j.message) || t).slice(0, 200)} (${what})`); }
 }
+// "!credits" in game chat: balance and open bets, answered in #betting (echoed back into the game)
+async function chatCredits(who) {
+  const k = "c:" + lc(who); if (Date.now() - (HELP[k] || 0) < 30000) return; HELP[k] = Date.now();
+  const nm = encodeURIComponent(who), f = v => Number(v).toLocaleString("en-US");
+  const [b, L] = await Promise.all([sb("GET", `pilot_credits?name=ilike.${nm}&select=name,balance`), sb("GET", `bets_public?pilot=ilike.${nm}&status=eq.open&select=label,stake,odds&order=created_at.desc&limit=5`)]);
+  if (!b || !b[0]) return post({ description: `[BET] ${who}: no credits found for that name on the Playbook.`, color: 0x5b9bff });
+  const open = (L || []).map(x => `${f(x.stake)} on ${x.label} @${x.odds}`).join(" | ");
+  await post({ description: `[BET] ${b[0].name}: ${f(b[0].balance)} credits${open ? `. Open bets: ${open}` : ". No open bets."}`, color: 0x5b9bff });
+}
 async function line(text, msg) {
   if (!on()) return; const clean = String(text).replace(/<a?:\w+:\d+>/g, "").replace(/\*\*|__|`/g, "").replace(/\\(.)/g, "$1").replace(/[\u200b-\u200d\ufeff]/g, "").replace(/^\s*>\s+/, "").trim();
   if (/!bet/i.test(clean) && !BETCMD.test(clean)) log("game bet line not understood:", JSON.stringify(clean).slice(0, 120));
+  const cr = clean.match(CREDCMD); if (cr) { try { await chatCredits(cr[1].trim()); } catch (e) { log("credits:", e.message); } return; }
   const c = clean.match(BETCMD); if (c) { await load(); try { await chatBet(c[1].trim(), c[2], msg); } catch (e) { log("game bet:", e.message); } return; }
   if (/^[^>]{1,40}>/.test(clean)) return;   // other chat lines (and fake kill lines typed in chat) never close a market
   const k = clean.match(KILL); if (!k) return;
@@ -248,10 +260,14 @@ async function settle(g, feed) {
     `⭐ MVP: **${md(J.oc.mvp || "–")}** · 🐌 LVP: **${md(J.lvp || "–")}** · 🎯 Deciding kill: **${md(J.oc.dkill || "–")}**${gm.score ? ` · Score ${gm.score[0]}–${gm.score[1]}${g.ff ? " (forfeit)" : ""}` : ""}`];
   if (!L.length) return post({ title: `🏁 Team ${win} won · no bets on this one`, url: SITE + "#betting", description: head.join("\n") });
   const won = L.filter(b => b.status === "won"), lost = L.filter(b => b.status === "lost"), vd = L.filter(b => b.status === "void");
+  let ment = ""; const ids = [];
+  try { const C = await sb("GET", "pilot_claims?status=eq.approved&select=discord_id,pilots(name)") || [], byName = {}; C.forEach(c => { if (c.discord_id && c.pilots) byName[lc(c.pilots.name)] = c.discord_id; });
+    const tot = {}; won.forEach(b => tot[b.pilot] = (tot[b.pilot] || 0) + b.payout);
+    ment = Object.entries(tot).map(([n, v]) => { const d = byName[lc(n)]; if (d) ids.push(d); return `🎉 ${d ? `<@${d}>` : md(n)} won **+${f(v)}**`; }).join(" · "); } catch (e) {}
   await post({ title: `🏁 Team ${win} won`, url: SITE + "#betting", color: 0x3ad17a,
     description: [...head, "", `${L.length} bet${L.length === 1 ? "" : "s"} · ${f(L.reduce((x, b) => x + b.stake, 0))} credits staked · **${f(r.paid || 0)} paid out**`, "",
       ...won.slice(0, 12).map(b => `✅ **${md(b.pilot)}** ${md(b.label)} @${b.odds}: ${f(b.stake)} → **+${f(b.payout)}**`),
       ...lost.slice(0, 12).map(b => `❌ ${md(b.pilot)} ${md(b.label)} −${f(b.stake)}`),
-      ...vd.slice(0, 6).map(b => `↩️ ${md(b.pilot)} ${md(b.label)} ${f(b.stake)} refunded`)].join("\n").slice(0, 3900) });
+      ...vd.slice(0, 6).map(b => `↩️ ${md(b.pilot)} ${md(b.label)} ${f(b.stake)} refunded`)].join("\n").slice(0, 3900) }, null, ment ? { content: ment.slice(0, 1900), allowed_mentions: { users: ids.slice(0, 50) } } : null);
 }
 module.exports = { open, line, tick, settle, on, options, stats, judge, _B: B, KILL };

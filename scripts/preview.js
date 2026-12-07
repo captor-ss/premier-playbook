@@ -151,7 +151,18 @@ function results() {
   try { SR = SR || { ...require("./prac_sync.js"), ...require("./result.js") }; } catch (e) { log("results off:", e.message); SR = false; }
   return SR;
 }
-const R = { last: null, wait: {}, at: 0, games: [] };
+const R = { last: null, wait: {}, at: 0, games: [], starts: [] };
+// the game lists the teams in its own order; turn the result round when the preview had them the other way
+function asPreview(g) {
+  const A = g.P.filter(r => r[1] === "A").map(r => String(r[0]).toLowerCase()), Bn = g.P.filter(r => r[1] === "B").map(r => String(r[0]).toLowerCase());
+  for (let i = R.starts.length - 1; i >= 0; i--) { const s = R.starts[i];
+    const same = s.A.filter(n => A.includes(n)).length + s.B.filter(n => Bn.includes(n)).length, flip = s.A.filter(n => Bn.includes(n)).length + s.B.filter(n => A.includes(n)).length;
+    if (Math.max(same, flip) < 6) continue;
+    if (flip <= same) return g;
+    return { ...g, win: g.win === "A" ? "B" : "A", score: g.score ? [g.score[1], g.score[0]] : g.score, P: g.P.map(r => [r[0], r[1] === "A" ? "B" : "A", ...r.slice(2)]) };
+  }
+  return g;
+}
 const sideKey = (g, s) => g.P.filter(r => r[1] === s).map(r => String(r[0]).toLowerCase()).sort().join(",");
 // same eight pilots in the same two teams as the game(s) right before: a series
 function series(g) {
@@ -199,7 +210,7 @@ async function checkResults(force) {
   ids.filter(n => n > R.last).forEach(n => { if (!R.wait[n]) R.wait[n] = 0; });
   for (const id of Object.keys(R.wait).map(Number).sort((a, b) => a - b)) {
     let res; try { res = X.toGame(await X.get("/matches/svs-4v4-" + id)); } catch (e) { res = /^404 /.test(e.message) ? { skip: true } : { pending: true }; }
-    if (res.g && res.g.P.length === 8) { const g = { ...res.g, id }, e = X.embed(g, ALIASES || {}, res.feed); R.games.push(g); LIVE.list.shift(); e.description += series(g); await post(e); log("posted result:", id, res.g.score.join("-")); delete R.wait[id]; try { await BET.settle(g, res.feed); } catch (e) { log("betting:", e.message); } }
+    if (res.g && res.g.P.length === 8) { const g0 = { ...res.g, id }, g = asPreview(g0), e = X.embed(g, ALIASES || {}, res.feed); R.games.push(g); LIVE.list.shift(); e.description += series(g); await post(e); log("posted result:", id, res.g.score.join("-")); delete R.wait[id]; try { await BET.settle(g0, res.feed); } catch (e) { log("betting:", e.message); } }
     else if (res.skip || res.g || ++R.wait[id] > RESULT_TRIES) delete R.wait[id];
     R.last = Math.max(R.last, id);
   }
@@ -328,6 +339,7 @@ async function loop(minutes) {
           const mt = parse(line); if (!mt) { log("could not read:", line.slice(0, 120)); continue; }
           if (!QUEUES.test(mt.queue)) continue;
           AL.lastStart = Date.now();
+          R.starts.push({ A: mt.A.map(x => x.toLowerCase()), B: mt.B.map(x => x.toLowerCase()), t: Date.now() }); R.starts = R.starts.filter(x => Date.now() - x.t < 3 * 36e5).slice(-20);
           try { await BET.open(mt, I, m); } catch (e) { log("betting:", e.message); }
           try { await checkResults(true); } catch (e) {}   // the last game's result goes out before the next preview
           await post(build(mt, I)); sent++;
