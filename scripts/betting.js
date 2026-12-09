@@ -94,10 +94,50 @@ function stats(I) {
   B.st = { P, sc, gainsAll: gainsAll.slice(-600), gainsNew: gainsNew.slice(-600), dkShare: M.length ? Math.min(1, dkGames / M.length) : 0.9 }; B.stFor = I.M;
   return B.st;
 }
+// ---- house guard + calibration (every 30 min; summary saved to credits_settings house_edge for the Bet stats page) ----
+// 1) payout guard: per bet type over the last guard_days, if bettors got back more than (1 − margin) of their stakes, that
+//    type's odds shrink (weighted by volume, never below ×0.7, never raised above normal).
+// 2) calibration: options grouped by type and chance band; when e.g. 5–10% MVP picks win more often than predicted, their
+//    chance goes up (so the odds come down), and the other way round. Shrunk toward "no change" until there's enough data.
+// 3) favourites: if favourites win less often than predicted, win chances are pulled toward 50/50.
+const HG = { at: 0, k: {}, kall: 1, c: {}, fav: 1 };
+const BANDS = [0, 0.05, 0.1, 0.2, 0.35, 1.01], bandOf = q => { for (let i = 0; i < BANDS.length - 1; i++) if (q < BANDS[i + 1]) return i; return BANDS.length - 2; };
+async function guard(s) {
+  if (Date.now() - HG.at < 30 * 6e4) return HG; HG.at = Date.now();
+  try {
+    const days = +s.guard_days || 60, since = new Date(Date.now() - days * 864e5).toISOString(), target = 1 - (+s.margin || 0.05), W0 = +s.guard_weight || 20000;
+    const [L, O, M] = await Promise.all([
+      sb("GET", `bets_public?status=in.(won,lost)&created_at=gte.${since}&select=type,stake,payout&limit=50000`),
+      sb("GET", "bet_options?result=in.(won,lost)&select=type,prob,result&limit=50000").catch(() => []),
+      sb("GET", `bet_markets?kind=eq.prac&status=eq.settled&opened_at=gte.${since}&select=p_a,winner&limit=20000`)]);
+    const T = {}, all = { n: 0, st: 0, pd: 0 };
+    (L || []).forEach(b => { const t = b.type || "winner", o = T[t] = T[t] || { n: 0, st: 0, pd: 0 }; o.n++; o.st += b.stake; o.pd += b.payout || 0; all.n++; all.st += b.stake; all.pd += b.payout || 0; });
+    const kf = o => { if (!o.st) return 1; const r = o.pd / o.st; if (r <= target) return 1; const w = o.st / (o.st + W0); return Math.round(Math.max(0.7, 1 - w * (1 - target / r)) * 1000) / 1000; };
+    HG.k = {}; Object.entries(T).forEach(([t, o]) => { o.ret = o.pd / o.st; o.k = HG.k[t] = kf(o); }); HG.kall = kf(all);
+    const C = {}; (O || []).forEach(o => { const k = o.type + ":" + bandOf(+o.prob), c = C[k] = C[k] || { n: 0, pr: 0, won: 0 }; c.n++; c.pr += +o.prob; if (o.result === "won") c.won++; });
+    HG.c = {}; Object.entries(C).forEach(([k, c]) => { const w = c.n / (c.n + 150), r = (c.won + 0.5) / (c.pr + 0.5); c.f = HG.c[k] = Math.round(Math.min(1.5, Math.max(0.67, 1 + w * (r - 1))) * 1000) / 1000; });
+    const F = (M || []).filter(m => m.winner).map(m => ({ p: Math.max(+m.p_a, 1 - +m.p_a), w: (m.winner === "A") === (+m.p_a >= 0.5) }));
+    let fav = { f: 1, n: F.length };
+    if (F.length >= 20) { const pf = F.reduce((a, x) => a + x.p, 0) / F.length, af = F.filter(x => x.w).length / F.length, w = F.length / (F.length + 100);
+      fav = { f: Math.round(Math.min(1.1, Math.max(0.5, 1 + w * ((af - 0.5) / Math.max(0.01, pf - 0.5) - 1))) * 1000) / 1000, n: F.length, pred: pf, act: af }; }
+    HG.fav = fav.f; HG.all = { ...all, ret: all.st ? all.pd / all.st : null, k: HG.kall };
+    await sb("POST", "credits_settings?on_conflict=key", { key: "house_edge", value: { at: new Date().toISOString(), days, target, types: T, all: HG.all, calib: C, bands: BANDS, fav },
+      note: "odds guard: house return per bet type, calibration, favourites (scripts/betting.js)" }, "resolution=merge-duplicates,return=minimal").catch(() => {});
+    log("guard:", `return ${HG.all.ret != null ? Math.round(HG.all.ret * 1000) / 10 + "%" : "–"} (target ${target * 100}%)`, Object.entries(HG.k).filter(x => x[1] < 1).map(x => `${x[0]}×${x[1]}`).join(" ") || "no shrink", `fav×${HG.fav}`);
+  } catch (e) { log("guard:", e.message); }
+  return HG;
+}
 function options(mt, I, p, s) {
   const S = stats(I), out = [], mo = +s.max_odds || 6, mp = +s.max_odds_props || 25, mg = +s.margin || 0;
-  const odd = (q, max) => Math.round(Math.min(max, Math.max(+s.min_odds || 1.05, (1 - mg) / Math.max(q, 0.005))) * 100) / 100;
-  const add = (key, type, label, side, q, max) => { if (q >= 0.02) out.push({ key, type, label, side, prob: Math.round(q * 1000) / 1000, odds: odd(q, max || mp) }); };
+  const G = s._g || HG, lo = +s.min_odds || 1.05;
+  // chance after calibration, odds after the payout guard; an option whose fair odds would be under min_odds isn't offered
+  // (paying 1.05 on a 97% shot loses the house money). Team A/B always: those may go down to 1.01.
+  const add = (key, type, label, side, q, max) => {
+    if (type !== "winner") q = Math.min(0.95, q * (G.c[type + ":" + bandOf(q)] || 1));
+    if (q < 0.02) return;
+    const raw = (1 - mg) * Math.min(G.k[type] || 1, G.kall || 1) / Math.max(q, 0.005);
+    if (raw < lo && type !== "winner") return;
+    out.push({ key, type, label, side, prob: Math.round(q * 1000) / 1000, odds: Math.round(Math.min(max || mp, Math.max(type === "winner" ? 1.01 : lo, raw)) * 100) / 100 }); };
   const T = { A: mt.A, B: mt.B }, pS = { A: p, B: 1 - p }, st = k => S.P[k] || { g: 0, w: 0, mvp: 0, dk: 0, gains: [] };
   add("winner:A", "winner", "Team A wins", "A", p, mo); add("winner:B", "winner", "Team B wins", "B", 1 - p, mo);
   ["A", "B"].forEach(sd => { const d = S.sc[pS[sd] >= 0.5 ? "fav" : "dog"], keys = ["0-5", "6-7", "8-9", "10-11", "ff"], tot = keys.reduce((a, k) => a + (d[k] || 0) + 1, 0);
@@ -139,7 +179,8 @@ async function open(mt, I, msg) {
   if (unr.length > (s.unrated_max != null ? +s.unrated_max : 3) || known.length < 2) return log("no market:", unr.length, "unranked pilots");
   const fill = known.reduce((x, y) => x + y, 0) / known.length, rr = n => r(n) != null ? r(n) : fill;
   const ra = mt.A.map(rr), rb = mt.B.map(rr);
-  const av = L => L.reduce((x, y) => x + y, 0) / L.length, p = 1 / (1 + Math.pow(10, -(av(ra) - av(rb)) / (+s.rating_scale || 240)));
+  const av = L => L.reduce((x, y) => x + y, 0) / L.length, p0 = 1 / (1 + Math.pow(10, -(av(ra) - av(rb)) / (+s.rating_scale || 240)));
+  const G = await guard(s), p = 0.5 + (p0 - 0.5) * (G.fav || 1); s = { ...s, _g: G };
   if (unr.length) s = { ...s, max_odds: Math.min(+s.max_odds || 6, +s.unrated_max_odds || 3), max_odds_props: Math.min(+s.max_odds_props || 25, 2 * (+s.unrated_max_odds || 3) + 4) };
   const t0 = Date.parse(msg.timestamp) || Date.now(), closeMs = t0 + (+s.close_s || 90) * 1000;
   if (closeMs - Date.now() < 15000) return log("no market: seen too late");
@@ -187,7 +228,7 @@ const KILL = /^(.+?)\s+kb\s+(.+?)\s*\(\d+\s*dmg\)/i;
    The relay copies public game chat into #discobot, so the name before ">" is the logged-in pilot. Only these three bet types
    can be placed from the game. A pilot in the prac can only pick their own team (and own teammates or themselves for mvp/dec).
    The answer goes to #betting (the game has no way back). Stake left out = 100. */
-const BETCMD = /^\s*([^>]{1,40}?)>\s*!bet\b\s*(.*)$/i, CREDCMD = /^\s*([^>]{1,40}?)>\s*!credits?\b/i, ODDSCMD = /^\s*([^>]{1,40}?)>\s*!odds\b/i, TOPCMD = /^\s*([^>]{1,40}?)>\s*!top\b/i, HELP = { at: 0 }, TOP_GAP = 10 * 6e4;
+const BETCMD = /^\s*([^>]{1,40}?)>\s*!bet\b\s*(.*)$/i, CREDCMD = /^\s*([^>]{1,40}?)>\s*!credits?\b/i, ODDSCMD = /^\s*([^>]{1,40}?)>\s*!odds\b/i, TOPCMD = /^\s*([^>]{1,40}?)>\s*!top\b/i, BUYCMD = /^\s*([^>]{1,40}?)>\s*!buy\b\s*(.*)$/i, HELP = { at: 0 }, TOP_GAP = 10 * 6e4;
 function pickPilot(m, q) {
   const all = [...m.na, ...m.nb], t = lc(q).replace(/\s+/g, " "); if (!t) return null;
   const exact = all.filter(n => lc(n) === t); if (exact.length === 1) return exact[0];
@@ -222,6 +263,18 @@ async function chatBet(who, rest, msg, discordId) {   // discordId: typed in Dis
     await say(`OK ${Number(r.stake).toLocaleString("en-US")} on ${r.label} @${r.odds} -> pays ${Number(r.to_win).toLocaleString("en-US")}. ${Number(r.balance).toLocaleString("en-US")} credits left.`); log("game bet", who, key, stake); }
   catch (e) { const t = String(e.message).replace(/^supabase \d+: /, ""); let j = null; try { j = JSON.parse(t); } catch (x) {} await say(`NOT placed: ${((j && j.message) || t).slice(0, 200)} (${what})`); }
 }
+// "!buy reneg" / "!buy queue" (game or Discord): zone tickets from the shop (015_tickets_monthly.sql). Answer in #betting.
+const TICKETS = { reneg: "ticket-reneg", unreneg: "ticket-reneg", pass: "ticket-reneg", queue: "ticket-queue", q: "ticket-queue", jump: "ticket-queue", fast: "ticket-queue", prac: "ticket-queue" };
+async function chatBuy(who, rest, discordId) {
+  const k = "b:" + (discordId || lc(who)); if (Date.now() - (HELP[k] || 0) < 10000) return; HELP[k] = Date.now();
+  const w = lc(rest).split(/\s+/).filter(x => x && !/^\d+$/.test(x)), item = w.map(x => TICKETS[x]).find(Boolean);
+  const say = t => post({ description: `[SHOP] ${who}: ${t}`, color: 0x3dd68c });
+  if (!item) return say("!buy reneg = 🎟 Reneg pass (5,000, skips one reneg sit-out) · !buy queue = ⏩ Queue jump (1,000, front of the prac queue once). Max 1 of each per day. Works once the zone bot supports it.");
+  try { const r = discordId ? await sb("POST", "rpc/buy_item_discord", { p_discord_id: discordId, p_item: item })
+                            : await sb("POST", "rpc/buy_item_pilot", { p_pilot: module.exports.keyOf ? module.exports.keyOf(who) : who, p_item: item });
+    await say(`bought ${r.item} for ${Number(r.price).toLocaleString("en-US")} credits. ${Number(r.balance).toLocaleString("en-US")} left. It's in 🎒 My items on the Playbook.`); log("buy", who, item); }
+  catch (e) { const t = String(e.message).replace(/^supabase \d+: /, ""); let j = null; try { j = JSON.parse(t); } catch (x) {} await say(`not bought: ${((j && j.message) || t).slice(0, 200)}`); }
+}
 // "!top" (game or Discord): best hit rate and credits top 10 in #betting, at most once every 10 minutes for everyone
 async function chatTop() {
   if (Date.now() - (HELP.top || 0) < TOP_GAP) return; HELP.top = Date.now();
@@ -249,7 +302,7 @@ async function chatCredits(who, game) {
 // "!bet …" or "!credits" typed in Discord (#discobot or #betting): the author's linked Discord account is the bettor
 async function discordCmd(msg) {
   if (!on() || !msg || !msg.author || msg.author.bot || msg.webhook_id) return false;
-  const t = String(msg.content || "").replace(/<a?:\w+:\d+>/g, "").trim(); if (!/^!(bet|credits?|odds|top)\b/i.test(t)) return false;
+  const t = String(msg.content || "").replace(/<a?:\w+:\d+>/g, "").trim(); if (!/^!(bet|credits?|odds|top|buy)\b/i.test(t)) return false;
   if (/^!top\b/i.test(t)) { try { await chatTop(); } catch (e) { log("top:", e.message); } return true; }
   if (/^!odds\b/i.test(t)) { await load(); await chatOdds(false); return true; }
   await load();
@@ -260,12 +313,14 @@ async function discordCmd(msg) {
     if (who === shown) { await post({ description: `[BET] ${shown}: link your Discord to your pilot on the Playbook (Account page) to see your credits.`, color: 0x5b9bff }); return true; }
     await chatCredits(who); return true;
   }
+  if (/^!buy\b/i.test(t)) { try { await chatBuy(who, t.replace(/^!buy\b/i, ""), uid); } catch (e) { log("buy:", e.message); } return true; }
   await chatBet(who, t.replace(/^!bet\b/i, ""), msg, uid); return true;
 }
 async function line(text, msg) {
   if (!on()) return; const clean = String(text).replace(/<a?:\w+:\d+>/g, "").replace(/\*\*|__|`/g, "").replace(/\\(.)/g, "$1").replace(/[\u200b-\u200d\ufeff]/g, "").replace(/^\s*>\s+/, "").trim();
   if (/!bet/i.test(clean) && !BETCMD.test(clean) && !/\(from /.test(clean)) log("game bet line not understood:", JSON.stringify(clean).slice(0, 120));
   const od = clean.match(ODDSCMD); if (od) { await load(); try { await chatOdds(true); } catch (e) { log("odds:", e.message); } return; }
+  const by = clean.match(BUYCMD); if (by) { try { await chatBuy(by[1].trim(), by[2]); } catch (e) { log("buy:", e.message); } return; }
   if (TOPCMD.test(clean)) { try { await chatTop(); } catch (e) { log("top:", e.message); } return; }
   const cr = clean.match(CREDCMD); if (cr) { try { await chatCredits(cr[1].trim(), true); } catch (e) { log("credits:", e.message); } return; }
   const c = clean.match(BETCMD); if (c) { await load(); try { await chatBet(c[1].trim(), c[2], msg); } catch (e) { log("game bet:", e.message); } return; }

@@ -95,11 +95,11 @@ function chances(D, W, now, S) {
   return out;
 }
 function optionRows(id, type, L, s) {
-  const mg = +s.margin || 0.05, lo = +s.min_odds || 1.05, hi = +s.max_odds_props || 25;
+  const mg = +s.margin || 0.05, lo = +s.min_odds || 1.05, hi = +s.max_odds_props || 25, he = s._he || {}, k = Math.min(((he.types || {})[`w_${type}`] || {}).k || 1, (he.all || {}).k || 1);   // payout guard from scripts/betting.js
   const keep = new Set(L.filter(x => !x.done && x.q >= 0.02).sort((a, b) => b.q - a.q).slice(0, 10).map(x => x.k));
   return L.filter(x => x.done || keep.has(x.k)).map(x => ({ market_id: id, key: `w_${type}:${x.k}`, type: `w_${type}`, side: "A", subject: x.n,
     label: type === "streak" ? `${x.n} reaches a 5-win streak` : type === "tier" ? `${x.n} reaches ${x.t[0]}` : type === "top" ? `${x.n} is #1 on Sunday night` : `${x.n} plays the most pracs${x.now != null ? ` (${x.now} so far)` : ""}`,
-    prob: Math.round(Math.min(1, x.q) * 1000) / 1000, odds: Math.round(Math.min(hi, Math.max(lo, (1 - mg) / Math.max(x.q, 0.005))) * 100) / 100, ...(x.done ? { closed: true } : {}) }));
+    prob: Math.round(Math.min(1, x.q) * 1000) / 1000, odds: Math.round(Math.min(hi, Math.max(lo, (1 - mg) * k / Math.max(x.q, 0.005))) * 100) / 100, ...(x.done ? { closed: true } : {}) }));
 }
 
 /* ---------- settle a finished week ---------- */
@@ -143,6 +143,7 @@ async function board(W) {
 (async () => {
   if (!URL_ || !KEY) return log("no Supabase secrets: nothing to do");
   const s = ((await sb("GET", "credits_settings?key=eq.betting&select=value")) || [])[0]; const set = s && s.value; if (!set || !set.open) return log("betting is closed");
+  try { const he = ((await sb("GET", "credits_settings?key=eq.house_edge&select=value")) || [])[0]; if (he && he.value) set._he = he.value; } catch (e) {}
   const D = load(), now = Date.now(), W = weekOf(now), PW = weekOf(now - 7 * DAY);
   // last week: settle once the data covers its end and no prac is waiting for a result
   const live = await sb("GET", `bet_markets?kind=eq.prac&status=in.(open,closed)&opened_at=gte.${new Date(now - 25 * 60000).toISOString()}&select=id`) || [];
