@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [".github/workflows/preview.yml", "scripts/preview.js", "scripts/result.js", "scripts/betting.js"]
+    paths: [".github/workflows/preview.yml", "scripts/preview.js", "scripts/result.js", "scripts/betting.js", "scripts/money_board.js"]
 concurrency:
   group: prac-preview
   cancel-in-progress: false
