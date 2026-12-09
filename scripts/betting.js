@@ -7,7 +7,7 @@
      winner   Team A / Team B                       chance from the sides' average prac rating
      score    winner + how: 12–0…5, 12–6/7, 12–8/9, 12–10/11, by forfeit   (winner chance × how past pracs ended, favourite / underdog)
      mvp      MVP of the winning side (as in the result post)            (team chance × the pilot's MVP share of their wins)
-     dkill    deciding kill = first knockout, 4v3                         (the pilot's past deciding kills per prac, team strength)
+     dkill    deciding kill = last knockout that put the winners a pilot up (4v3, or 3v2 after a comeback; 11–11 = the last kill)
      streak   a pilot on 2+ wins in a row wins again                      (team chance)
      snap     a pilot's 3+ win streak ends                                (other team's chance)
      tier     a pilot reaches the next tier with this prac                (team chance × how often their wins gave enough rating)
@@ -106,8 +106,9 @@ function options(mt, I, p, s) {
     const mt = mw.reduce((a, x) => a + x[2], 0); mw.forEach(([n, sd, w]) => add(`mvp:${I.key(n)}`, "mvp", `${n} is MVP`, sd, w / mt)); }
   { const lw = []; ["A", "B"].forEach(sd => T[sd].forEach(n => { const o = st(I.key(n)); lw.push([n, sd, ((o.lvp + 1) / (o.g + 8)) * (1.6 - pS[sd])]); }));
     const lt = lw.reduce((a, x) => a + x[2], 0); lw.forEach(([n, sd, w]) => add(`lvp:${I.key(n)}`, "lvp", `${n} is LVP`, sd === "A" ? "B" : "A", w / lt)); }
-  const dw = []; ["A", "B"].forEach(sd => T[sd].forEach(n => { const o = st(I.key(n)); dw.push([n, sd, ((o.dk + 0.5) / (o.g + 4)) * (0.6 + pS[sd])]); }));
-  const dt = dw.reduce((a, x) => a + x[2], 0); dw.forEach(([n, sd, w]) => add(`dkill:${I.key(n)}`, "dkill", `${n} gets the deciding kill`, sd, S.dkShare * w / dt));
+  // deciding kill: always a winner → P(team wins) × that pilot's share of his team's past deciding kills (per win)
+  ["A", "B"].forEach(sd => { const dw = T[sd].map(n => { const o = st(I.key(n)); return [n, (o.dk + 0.5) / (o.w + 4)]; }), dt = dw.reduce((a, x) => a + x[1], 0);
+    dw.forEach(([n, w]) => add(`dkill:${I.key(n)}`, "dkill", `${n} gets the deciding kill`, sd, S.dkShare * pS[sd] * w / dt)); });
   ["A", "B"].forEach(sd => T[sd].forEach(n => { const k = I.key(n), o = I.pl[k]; if (!o) return; const other = sd === "A" ? "B" : "A";
     if (o.streak >= 2) add(`streak:${k}`, "streak", `${n} makes it ${o.streak + 1} wins in a row`, sd, pS[sd]);
     if (o.streak >= 3) add(`snap:${k}`, "snap", `${n}'s ${o.streak}-win streak ends`, other, pS[other]);

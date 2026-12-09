@@ -56,6 +56,23 @@ function box(L, nm) {
     h2: pad("Pilot", 10) + pad("Gun", 5, 1) + pad("Bomb", 5, 1) + pad("W.R/K", 6, 1) + pad("Time", 6, 1) + pad("Rating", 7, 1) };
 }
 // the first pilot out (third death): who, by whom, in what, with how much damage
+// deciding kill = the LAST knockout (3rd death) that put the eventual winners a pilot up from level numbers:
+// 4v4 → 4v3 if they never lose the lead; after a comeback (4v3 → 3v3 → 3v2) it's the 3v2 kill; at 11–11 (1v1) it's the last kill.
+// On a teamkill the winner who did the most damage to the knocked-out pilot gets it. No knockouts in the feed (some forfeits): none.
+function decidingKO(m, feed) {
+  if (!Array.isArray(feed) || !feed.length || !m.win) return null;
+  const side = {}; m.P.forEach(r => side[r[0]] = r[1]);
+  // same-second trades (both die at 1v1): the winners' loss first, so the last word is theirs
+  const F = feed.slice().sort((a, b) => a[0] - b[0] || (side[b[2]] === m.win) - (side[a[2]] === m.win)), D = {}, up = { A: 4, B: 4 }; let best = null;
+  for (const e of F) { const v = side[e[2]]; if (!v) continue; D[e[2]] = (D[e[2]] || 0) + 1;
+    if (!(e[6] === 1 || D[e[2]] === 3) || D[e[2]] > 3) continue;
+    const was = up.A - up.B; up[v]--;
+    if (was === 0 && v !== m.win) best = { e, from: { ...up, [v]: up[v] + 1 }, to: { ...up } }; }
+  if (!best) return null;
+  const fo0 = firstOut(m, feed), e = best.e, cr = Array.isArray(e[3]) ? e[3] : [], tk = side[e[1]] !== m.win;
+  const foes = cr.filter(c => side[c[0]] === m.win).sort((a, b) => b[1] - a[1]);
+  return { ...best, hero: tk ? (foes[0] || [null])[0] : e[1], tk, foes, later: F.indexOf(e) !== F.indexOf(fo0), comeback: !!fo0 && side[fo0[2]] === m.win };
+}
 function firstOut(m, feed) {
   if (!Array.isArray(feed) || !feed.length) return null;
   const F = feed.slice().sort((a, b) => a[0] - b[0]), D = {};
@@ -105,20 +122,16 @@ function embed(m, AL, feed) {
   const lines = [head, "", `**Team A**${m.win === "A" ? " 🏆" : ""}: ${row(A)}`, `**Team B**${m.win === "B" ? " 🏆" : ""}: ${row(B)}`];
   const bx = box(null, n => n);
   lines.push("```", bx.h1, ...A.map(bx.t1), "", ...B.map(bx.t1), "```", "```", bx.h2, ...A.map(bx.t2), "", ...B.map(bx.t2), "```");
-  // deciding kill = the first knockout (first pilot out, the game goes 4v3). On a teamkill the enemy who
-  // did the most damage to the victim gets the credit. The replay link starts CLIP_LEAD s before it.
-  const fo = firstOut(m, feed || m.feed);
-  if (fo) {
-    const side = {}; m.P.forEach(r => side[r[0]] = r[1]);
-    const cr = Array.isArray(fo[3]) ? fo[3] : [], vSide = side[fo[2]], tk = !!side[fo[1]] && side[fo[1]] === vSide;
-    const foes = cr.filter(c => side[c[0]] && side[c[0]] !== vSide).sort((a, b) => b[1] - a[1]);
-    const hero = tk ? (foes[0] || [null])[0] : fo[1], dmg = hero ? (cr.find(c => c[0] === hero) || [])[1] : null;
-    const help = foes.filter(c => c[0] !== hero).map(c => `${md(c[0])} ${c[1]}`).join(", ");
-    const ks = ship(fo[4]), vs = ship(fo[5]), at = Math.max(0, fo[0] - CLIP_LEAD);
+  // deciding kill (see decidingKO()). The replay link starts CLIP_LEAD s before it.
+  const dk = decidingKO(m, feed || m.feed);
+  if (dk) {
+    const e = dk.e, hero = dk.hero, dmg = hero ? (dk.foes.find(c => c[0] === hero) || [])[1] : null;
+    const help = dk.foes.filter(c => c[0] !== hero).map(c => `${md(c[0])} ${c[1]}`).join(", ");
+    const ks = ship(e[4]), vs = ship(e[5]), at = Math.max(0, e[0] - CLIP_LEAD), W = m.win, Lz = W === "A" ? "B" : "A";
     const url = m.replayId ? REPLAY(m.id, m.replayId) + "?t=" + Math.round(at * 100) : REPLAY(m.id);
-    const who = hero ? `${link(hero, nameOf(hero))}${!tk && ks ? ` (${ks})` : ""}` : "a teamkill";
-    lines.push("", `🎯 **Deciding kill ${clock(fo[0])}:** ${who} knocked out ${md(fo[2])}${vs ? ` (${vs})` : ""}, **4v3**` +
-      `${tk ? ` (teamkill by ${md(fo[1])}${hero ? `, ${md(hero)} did the most damage` : ""})` : ""}${dmg ? ` · ${dmg} dmg` : ""}${help ? ` · assist ${help}` : ""}` +
+    const who = hero ? `${link(hero, nameOf(hero))}${!dk.tk && ks ? ` (${ks})` : ""}` : "a teamkill";
+    lines.push("", `🎯 **Deciding kill ${clock(e[0])}:** ${who} knocked out ${md(e[2])}${vs ? ` (${vs})` : ""}, ${dk.from[W]}v${dk.from[Lz]} → **${dk.to[W]}v${dk.to[Lz]}**${dk.later ? (dk.comeback ? " after the comeback" : " after it was level again") : ""}` +
+      `${dk.tk ? ` (teamkill by ${md(e[1])}${hero ? `, ${md(hero)} did the most damage` : ""})` : ""}${dmg ? ` · ${dmg} dmg` : ""}${help ? ` · assist ${help}` : ""}` +
       ` · [🎬 watch from ${clock(at)}](${url})${hero ? ` · pick **${md(hero)}** in the player menu` : ""}`);
   } else lines.push("", `[🎬 Replay](${REPLAY(m.id, m.replayId)})`);
   if (st.back) lines.push("", `🔄 **Comeback:** Team ${m.win} was down by **${st.back}** and still won.`);
@@ -158,17 +171,13 @@ function lvpOf(m, feed) {
   const r = m.P.slice().sort((x, y) => sc(x) - sc(y) || (+x[15] || 0) - (+y[15] || 0))[0];
   return r ? { n: r[0], first: r[0] === out } : null;
 }
-// what bets settle on: MVP (as in the post) and the deciding kill (first knockout; on a teamkill the enemy with the most damage)
+// what bets settle on: MVP (as in the post) and the deciding kill (last knockout that put the winners a pilot up, see decidingKO)
 function outcome(m, feed) {
   const W = m.P.filter(r => r[1] === m.win);
   const gm = m.gameMvp && m.P.find(r => String(r[0]).toLowerCase() === String(m.gameMvp).toLowerCase());
   const mvp = gm || W.slice().sort((x, y) => mvpScore(y) - mvpScore(x) || (+y[15] || 0) - (+x[15] || 0))[0];
-  let dkill = null; const fo = firstOut(m, feed);
-  if (fo) { const side = {}; m.P.forEach(r => side[r[0]] = r[1]);
-    const cr = Array.isArray(fo[3]) ? fo[3] : [], vSide = side[fo[2]], tk = !!side[fo[1]] && side[fo[1]] === vSide;
-    const foes = cr.filter(c => side[c[0]] && side[c[0]] !== vSide).sort((a, b) => b[1] - a[1]);
-    dkill = tk ? (foes[0] || [null])[0] : fo[1]; }
+  const dk = decidingKO(m, feed), dkill = dk ? dk.hero : null;
   return { mvp: mvp ? mvp[0] : null, dkill, hasFeed: Array.isArray(feed) && feed.length > 0 };
 }
-module.exports = { embed, mvpScore, story, outcome, lvpOf };
+module.exports = { embed, mvpScore, story, outcome, lvpOf, decidingKO };
 if (require.main === module) Promise.resolve().then(main).catch(e => { console.error("result failed:", e.message); process.exitCode = 1; });
