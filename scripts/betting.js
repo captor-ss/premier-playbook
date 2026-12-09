@@ -228,7 +228,7 @@ const KILL = /^(.+?)\s+kb\s+(.+?)\s*\(\d+\s*dmg\)/i;
    The relay copies public game chat into #discobot, so the name before ">" is the logged-in pilot. Only these three bet types
    can be placed from the game. A pilot in the prac can only pick their own team (and own teammates or themselves for mvp/dec).
    The answer goes to #betting (the game has no way back). Stake left out = 100. */
-const BETCMD = /^\s*([^>]{1,40}?)>\s*!bet\b\s*(.*)$/i, CREDCMD = /^\s*([^>]{1,40}?)>\s*!credits?\b/i, ODDSCMD = /^\s*([^>]{1,40}?)>\s*!odds\b/i, TOPCMD = /^\s*([^>]{1,40}?)>\s*!top\b/i, BUYCMD = /^\s*([^>]{1,40}?)>\s*!buy\b\s*(.*)$/i, HELP = { at: 0 }, TOP_GAP = 10 * 6e4;
+const BETCMD = /^\s*([^>]{1,40}?)>\s*!bet\b\s*(.*)$/i, CREDCMD = /^\s*([^>]{1,40}?)>\s*!credits?\b/i, ODDSCMD = /^\s*([^>]{1,40}?)>\s*!odds\b/i, TOPCMD = /^\s*([^>]{1,40}?)>\s*!top\b/i, HELP = { at: 0 }, TOP_GAP = 10 * 6e4;
 function pickPilot(m, q) {
   const all = [...m.na, ...m.nb], t = lc(q).replace(/\s+/g, " "); if (!t) return null;
   const exact = all.filter(n => lc(n) === t); if (exact.length === 1) return exact[0];
@@ -263,18 +263,6 @@ async function chatBet(who, rest, msg, discordId) {   // discordId: typed in Dis
     await say(`OK ${Number(r.stake).toLocaleString("en-US")} on ${r.label} @${r.odds} -> pays ${Number(r.to_win).toLocaleString("en-US")}. ${Number(r.balance).toLocaleString("en-US")} credits left.`); log("game bet", who, key, stake); }
   catch (e) { const t = String(e.message).replace(/^supabase \d+: /, ""); let j = null; try { j = JSON.parse(t); } catch (x) {} await say(`NOT placed: ${((j && j.message) || t).slice(0, 200)} (${what})`); }
 }
-// "!buy reneg" / "!buy queue" (game or Discord): zone tickets from the shop (015_tickets_monthly.sql). Answer in #betting.
-const TICKETS = { reneg: "ticket-reneg", unreneg: "ticket-reneg", pass: "ticket-reneg", queue: "ticket-queue", q: "ticket-queue", jump: "ticket-queue", fast: "ticket-queue", prac: "ticket-queue" };
-async function chatBuy(who, rest, discordId) {
-  const k = "b:" + (discordId || lc(who)); if (Date.now() - (HELP[k] || 0) < 10000) return; HELP[k] = Date.now();
-  const w = lc(rest).split(/\s+/).filter(x => x && !/^\d+$/.test(x)), item = w.map(x => TICKETS[x]).find(Boolean);
-  const say = t => post({ description: `[SHOP] ${who}: ${t}`, color: 0x3dd68c });
-  if (!item) return say("!buy reneg = 🎟 Reneg pass (5,000, skips one reneg sit-out) · !buy queue = ⏩ Queue jump (1,000, front of the prac queue once). Max 1 of each per day. Works once the zone bot supports it.");
-  try { const r = discordId ? await sb("POST", "rpc/buy_item_discord", { p_discord_id: discordId, p_item: item })
-                            : await sb("POST", "rpc/buy_item_pilot", { p_pilot: module.exports.keyOf ? module.exports.keyOf(who) : who, p_item: item });
-    await say(`bought ${r.item} for ${Number(r.price).toLocaleString("en-US")} credits. ${Number(r.balance).toLocaleString("en-US")} left. It's in 🎒 My items on the Playbook.`); log("buy", who, item); }
-  catch (e) { const t = String(e.message).replace(/^supabase \d+: /, ""); let j = null; try { j = JSON.parse(t); } catch (x) {} await say(`not bought: ${((j && j.message) || t).slice(0, 200)}`); }
-}
 // "!top" (game or Discord): best hit rate and credits top 10 in #betting, at most once every 10 minutes for everyone
 async function chatTop() {
   if (Date.now() - (HELP.top || 0) < TOP_GAP) return; HELP.top = Date.now();
@@ -302,7 +290,7 @@ async function chatCredits(who, game) {
 // "!bet …" or "!credits" typed in Discord (#discobot or #betting): the author's linked Discord account is the bettor
 async function discordCmd(msg) {
   if (!on() || !msg || !msg.author || msg.author.bot || msg.webhook_id) return false;
-  const t = String(msg.content || "").replace(/<a?:\w+:\d+>/g, "").trim(); if (!/^!(bet|credits?|odds|top|buy)\b/i.test(t)) return false;
+  const t = String(msg.content || "").replace(/<a?:\w+:\d+>/g, "").trim(); if (!/^!(bet|credits?|odds|top)\b/i.test(t)) return false;
   if (/^!top\b/i.test(t)) { try { await chatTop(); } catch (e) { log("top:", e.message); } return true; }
   if (/^!odds\b/i.test(t)) { await load(); await chatOdds(false); return true; }
   await load();
@@ -313,14 +301,12 @@ async function discordCmd(msg) {
     if (who === shown) { await post({ description: `[BET] ${shown}: link your Discord to your pilot on the Playbook (Account page) to see your credits.`, color: 0x5b9bff }); return true; }
     await chatCredits(who); return true;
   }
-  if (/^!buy\b/i.test(t)) { try { await chatBuy(who, t.replace(/^!buy\b/i, ""), uid); } catch (e) { log("buy:", e.message); } return true; }
   await chatBet(who, t.replace(/^!bet\b/i, ""), msg, uid); return true;
 }
 async function line(text, msg) {
   if (!on()) return; const clean = String(text).replace(/<a?:\w+:\d+>/g, "").replace(/\*\*|__|`/g, "").replace(/\\(.)/g, "$1").replace(/[\u200b-\u200d\ufeff]/g, "").replace(/^\s*>\s+/, "").trim();
   if (/!bet/i.test(clean) && !BETCMD.test(clean) && !/\(from /.test(clean)) log("game bet line not understood:", JSON.stringify(clean).slice(0, 120));
   const od = clean.match(ODDSCMD); if (od) { await load(); try { await chatOdds(true); } catch (e) { log("odds:", e.message); } return; }
-  const by = clean.match(BUYCMD); if (by) { try { await chatBuy(by[1].trim(), by[2]); } catch (e) { log("buy:", e.message); } return; }
   if (TOPCMD.test(clean)) { try { await chatTop(); } catch (e) { log("top:", e.message); } return; }
   const cr = clean.match(CREDCMD); if (cr) { try { await chatCredits(cr[1].trim(), true); } catch (e) { log("credits:", e.message); } return; }
   const c = clean.match(BETCMD); if (c) { await load(); try { await chatBet(c[1].trim(), c[2], msg); } catch (e) { log("game bet:", e.message); } return; }
