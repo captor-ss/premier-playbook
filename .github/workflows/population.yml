@@ -30,7 +30,7 @@ on:
         default: false
   push:
     branches: [main]
-    paths: [".github/workflows/population.yml", "scripts/prac_sync.js", "scripts/export_build.js", "scripts/highlights.js", "scripts/leaderboard.js", "scripts/community.js", "scripts/signups.js", "scripts/rules_watch.js", "scripts/topstats.js", "scripts/topstats_core.js", "scripts/boards.js", "scripts/zone.js", "scripts/zone_core.js", "scripts/credits_sync.js", "scripts/weekly_bets.js", "scripts/money_board.js"]
+    paths: [".github/workflows/population.yml", "scripts/prac_sync.js", "scripts/export_build.js", "scripts/highlights.js", "scripts/leaderboard.js", "scripts/community.js", "scripts/signups.js", "scripts/rules_watch.js", "scripts/topstats.js", "scripts/topstats_core.js", "scripts/boards.js", "scripts/zone.js", "scripts/zone_core.js", "scripts/credits_sync.js", "scripts/weekly_bets.js", "scripts/money_board.js", "scripts/watchdog.js"]
 concurrency:
   group: zone-prac
   cancel-in-progress: false
@@ -104,6 +104,8 @@ jobs:
             # #zone-status: early-prac reminder, "pilots online, no prac" and Igniter pracs (state in zone_state.json)
             if [ "$c" -eq 1 ] && [ "$ZONE_TEST" = "true" ]; then ZONE_TEST=1 timeout 30 node scripts/zone.js || true; fi
             ZONE_TEST=0 timeout 40 node scripts/zone.js || true
+            # Watchdog: DM the league admin (or #playbook) if the Prac preview watcher stops, keeps failing or #discobot goes silent (scripts/watchdog.js)
+            timeout 40 node scripts/watchdog.js || true
             # Discord boards from the live Playbook: #challenger-levels, #achievements and the unlock feed (hourly, edited in place)
             if [ "$c" -eq 1 ] && [ "$BOARDS_NOW" = "true" ]; then BOARDS_FORCE=1 timeout 240 node scripts/boards.js || true; elif [ $((c % 12)) -eq 6 ]; then timeout 240 node scripts/boards.js || true; fi
             # Credits → Supabase ledger (every ladder + signed-up pilot; CREDITS_PILOTS overrides) and Season Two entries/charge, every 30 minutes
