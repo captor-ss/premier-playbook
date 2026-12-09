@@ -30,7 +30,7 @@ on:
         default: false
   push:
     branches: [main]
-    paths: [".github/workflows/population.yml", "scripts/prac_sync.js", "scripts/export_build.js", "scripts/highlights.js", "scripts/leaderboard.js", "scripts/community.js", "scripts/signups.js", "scripts/rules_watch.js", "scripts/topstats.js", "scripts/topstats_core.js", "scripts/boards.js", "scripts/zone.js", "scripts/zone_core.js", "scripts/credits_sync.js", "scripts/weekly_bets.js", "scripts/money_board.js", "scripts/watchdog.js"]
+    paths: [".github/workflows/population.yml", "scripts/prac_sync.js", "scripts/export_build.js", "scripts/highlights.js", "scripts/leaderboard.js", "scripts/community.js", "scripts/signups.js", "scripts/rules_watch.js", "scripts/topstats.js", "scripts/topstats_core.js", "scripts/boards.js", "scripts/zone.js", "scripts/zone_core.js", "scripts/credits_sync.js", "scripts/weekly_bets.js", "scripts/money_board.js", "scripts/watchdog.js", "scripts/monthly_rewards.js", "scripts/monthly_core.js"]
 concurrency:
   group: zone-prac
   cancel-in-progress: false
@@ -93,6 +93,8 @@ jobs:
             timeout 90 node scripts/weekly_bets.js || true
             # Daily money leaderboard to #betting after 06 UTC: best hit rate, biggest profit, credits top 10 (scripts/money_board.js)
             timeout 60 node scripts/money_board.js || true
+            # Monthly prac rewards: top 3 per category get credits after each UTC month, post to #leaderboard (scripts/monthly_rewards.js)
+            timeout 60 node scripts/monthly_rewards.js || true
             # Discord highlights: new streaks, flawless pracs, new tiers and ladder changes (state in highlights_state.json)
             timeout 60 node scripts/highlights.js || true
             # Daily prac ladder post to #leaderboard after 09 UTC (state in leaderboard_state.json)
