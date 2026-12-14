@@ -12,7 +12,7 @@
         DRY=1 print only · NOW=<iso> pretend time (tests). State: zone_state.json (no post is ever sent twice). */
 const fs = require("fs"), path = require("path");
 const { linkify } = require("./discord_link.js");
-const { IGN_compute, IGN_HOURS } = require("./zone_core.js");
+const { IGN_compute, IGN_HOURS, IGN_WINDOW_MIN } = require("./zone_core.js");
 const ROOT = path.resolve(__dirname, ".."), ST = path.join(ROOT, "zone_state.json");
 // ---- config ----
 const REMIND = "17:30";                 // UTC time of the early-prac reminder
@@ -88,12 +88,16 @@ async function lastStartLine() {   // newest "Match started" in #discobot, or nu
   } else if (quiet >= H && !running) {   // quiet: open or refresh the 🔥 message
     const body = { embeds: [{ color: 0xff5c5c, title: `🔥 Zone quiet for ${dur(quiet)}: the next full prac is an IGNITER prac`,
       description: `Double XP for all 8 pilots in the first full Standard Fours prac${onl}.\n-# Full = 8 pilots, played to 12 or 10+ minutes · one Igniter bonus per pilot per day` }] };
-    if (!S.ign.msg) { const m = await post(body); S.ign.msg = m.id; S.ign.edit = NOW; log("igniter armed, posted"); }
+    if (!S.ign.msg) { const m = await post(body); S.ign.msg = m.id; S.ign.edit = NOW; S.ign.posted = NOW; log("igniter armed, posted"); }
     else if (NOW - (S.ign.edit || 0) >= IGN_EDIT_MIN * 6e4) { try { await post(body, "PATCH", S.ign.msg); S.ign.edit = NOW; S.ign.live = false; log("igniter message refreshed"); }
       catch (e) { if (/404/.test(e.message)) { const m = await post(body); S.ign.msg = m.id; S.ign.edit = NOW; } else throw e; } }
+  } else if (S.ign.msg && I.expired && I.expired.wake > (S.ign.posted || S.ign.edit || 0) - 36e5 && !I.armed) {   // pracs ran for the window, none was full: no Igniter this time
+    try { await post({ embeds: [{ color: 0x8a8f98, title: "🔥 Zone is awake: no Igniter this time", description: `The zone was quiet for ${dur(I.expired.quietMs)}, but no full prac started in the first ${IGN_WINDOW_MIN} min after pracs came back.` }] }, "PATCH", S.ign.msg); } catch (e) { log("close failed:", e.message); }
+    S.ign.msg = null; S.ign.edit = null; log("igniter window ran out");
   } else if (S.ign.msg && (running || quiet < H) && NOW - (S.ign.edit || 0) >= 5 * 6e4 && !S.ign.live) {   // pracs started but no full one yet
     S.ign.live = true; S.ign.edit = NOW;
-    try { await post({ embeds: [{ color: 0xff9f43, title: "🔥 Pracs are starting: the first FULL prac is still the Igniter", description: `Double XP for all 8 pilots once a full game is logged${onl}.` }] }, "PATCH", S.ign.msg); } catch (e) {}
+    const ends = I.windowEnds || ((line || NOW) + IGN_WINDOW_MIN * 6e4);
+    try { await post({ embeds: [{ color: 0xff9f43, title: `🔥 Pracs are starting: the first FULL prac before ${hHM(ends)} UTC is the Igniter`, description: `Double XP for all 8 pilots once a full game is logged${onl}. No full prac in the first ${IGN_WINDOW_MIN} min = no Igniter this time.` }] }, "PATCH", S.ign.msg); } catch (e) {}
   }
   if (!S.ign.msg) S.ign.live = false;
 

@@ -14,6 +14,7 @@ const ROOT = path.resolve(__dirname, ".."), SITE = process.env.SITE_URL || "http
 const URL_ = (process.env.SUPABASE_URL || "").replace(/\/$/, ""), KEY = process.env.SUPABASE_SERVICE_KEY || "", DRY = process.env.DRY === "1";
 const PILOTS_RAW = (process.env.CREDITS_PILOTS || "all").trim(), ALL = /^all$/i.test(PILOTS_RAW);
 const PILOTS = ALL ? [] : PILOTS_RAW.split(",").map(s => s.trim()).filter(Boolean);
+const fmd = v => String(v).replace(/([\\*_~|`])/g, "\\$1");
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), "credits:", ...a);
 
 async function readSite(names, pot) {
@@ -120,4 +121,12 @@ async function sb(method, p, body, prefer) {
   }
   // prac betting: markets nobody could settle are refunded after 3 hours
   if (!DRY) { try { const n = await sb("POST", "rpc/void_stale_markets", {}); if (n) log(`betting: ${n} stale market(s) voided and refunded`); } catch (e) { log("betting:", e.message.slice(0, 120)); } }
+  // daily bankrupt floor: bettors under 100 credits (no open bets) back to 100, once per UTC day (014_daily_floor.sql)
+  if (!DRY) { try { const L = await sb("POST", "rpc/daily_floor", { p_min: 100 }) || [];
+    if (L.length) { log("floor:", L.map(x => `${x.pilot} +${x.added}`).join(", "));
+      const HOOK = process.env.BETTING_WEBHOOK; if (HOOK) await fetch(HOOK, { method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(20000),
+        body: JSON.stringify({ username: "Playbook Bets", allowed_mentions: { parse: [] }, embeds: [{ color: 0x3dd68c, title: "🪙 Back in the game",
+          description: `${L.map(x => "**" + fmd(x.pilot) + "**").join(", ")} ${L.length === 1 ? "was" : "were"} topped back up to **100 credits**. Everyone under 100 with no open bets gets this once a day.`,
+          footer: { text: "credits only · play money, never real money · playbook.ssrl.gg" } }] }) }).catch(() => {}); } }
+    catch (e) { if (!/daily_floor/.test(e.message)) log("floor:", e.message.slice(0, 120)); else log("floor: run supabase/014_daily_floor.sql"); } }
 })().catch(e => { log("error:", e.message); process.exitCode = 0; });

@@ -126,17 +126,19 @@ async function main() {
   try {
     if (FORCE === "log" || !S.logAt || NOW - S.logAt >= LOG_EVERY_H * 36e5) {
       const html = await (await fetch(SITE + "?t=" + Math.floor(NOW / 6e4), { signal: AbortSignal.timeout(30000) })).text();
+      // the first list (SITE_LOG=[...]) plus every later SITE_LOG.unshift([...]) added by newer site rounds
       const i = html.indexOf("SITE_LOG=["), block = i < 0 ? "" : html.slice(i, html.indexOf("];", i));
-      const L = [...block.matchAll(/\["(\d{4}-\d\d-\d\d)","((?:[^"\\]|\\.)*)","([^"]*)"\]/g)].map(m => ({ d: m[1], t: m[2].replace(/\\"/g, '"'), v: m[3] }));
+      const rx = /\["(\d{4}-\d\d-\d\d)","((?:[^"\\]|\\.)*)","([^"]*)"\]/g;
+      const raw = [...block.matchAll(rx), ...[...html.matchAll(/SITE_LOG\.unshift\((\[[^\]]*\])\)/g)].flatMap(u => [...u[1].matchAll(rx)])];
+      const L = raw.map(m => ({ d: m[1], t: m[2].replace(/\\"/g, '"'), v: m[3] })), key = x => x.d + "|" + x.t.slice(0, 60);
       S.logAt = NOW; dirty = true;
       if (L.length) {
-        const newest = L.reduce((a, x) => x.d > a ? x.d : a, "");
-        if (!S.logDate) S.logDate = newest;   // first look: remember, post nothing
-        else {
-          const fresh = L.filter(x => x.d > S.logDate).sort((a, b) => a.d < b.d ? -1 : 1);
-          if (fresh.length && await send("playbook", { title: "New on the Playbook", url: SITE,
-            description: fresh.slice(-8).map(x => `🆕 **${x.d}** · ${md(x.t)} → [open](${SITE}#${x.v})`).join("\n") + `\n\n[playbook.ssrl.gg](${SITE})` })) S.logDate = newest;
-        }
+        // seen entries by date + text, so a second update on the same day is posted too
+        if (!S.logSeen) S.logSeen = L.filter(x => !S.logDate || x.d <= S.logDate).map(key);   // first look (or old state): remember, post nothing new from before
+        const seen = new Set(S.logSeen), fresh = L.filter(x => !seen.has(key(x))).sort((a, b) => a.d < b.d ? -1 : 1);
+        if (fresh.length && await send("playbook", { title: fresh.length === 1 ? "New on the Playbook" : `${fresh.length} new things on the Playbook`, url: SITE,
+          description: fresh.slice(-10).map(x => `🆕 **${x.d}** · ${md(x.t)} → [open](${SITE}#${x.v})`).join("\n").slice(0, 3800) + `\n\n[playbook.ssrl.gg](${SITE})` })) {
+          S.logSeen = [...new Set([...S.logSeen, ...fresh.map(key)])].slice(-400); S.logDate = L.reduce((a, x) => x.d > a ? x.d : a, ""); }
       }
     }
   } catch (e) { console.error("community site log:", e.message); }

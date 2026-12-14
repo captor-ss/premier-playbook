@@ -33,7 +33,7 @@ function extract(html) {   // SvelteKit page data: `data: [ ... ]` inside kit.st
 // one game: same row layout as prac.json so the Playbook can reuse its prac code
 // P rows: [name, side, K, D, A, repels, dmg dealt k, dmg taken k, eff, kill dmg k, gun%, bomb%, wasted reps, playing time, rating, rating ±, solo, wasted rockets]
 function toGame(d, type) {
-  const m = d.match, id = m.seq; if (m.gameType && m.gameType !== type) return { skip: true };
+  const m = d.match, id = m.seq;   // gameType not checked: the page is fetched by its type-specific URL
   if (m.finalState && m.finalState !== "completed") return { pending: true };
   const T = (d.teams || []).slice().sort((a, b) => a.teamIndex - b.teamIndex);
   if (T.length !== 2) return { pending: true };
@@ -67,7 +67,7 @@ function toGame(d, type) {
         let before = null;
         for (let page = 0; page < 4; page++) {
           const L = await get(`/matches?type=${ev.reloadedType}` + (before ? "&before=" + before : ""));
-          const M = (L.matches || []).filter(x => !x.gameType || x.gameType === ev.reloadedType);
+          const M = L.matches || [];   // the list is already filtered by the type in the URL
           M.forEach(x => { const n = +String(x.matchId).split("-").pop(); if (n && !have.has(n)) ids.push(n); });
           if (!L.nextCursor || !M.length) break; before = L.nextCursor;
         }
