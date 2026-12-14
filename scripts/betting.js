@@ -345,7 +345,8 @@ function judge(m, g, win, feed) {
   if (tierVoid) vd.push("tier");
   return { keys, vd, oc, lvp: lv };
 }
-async function settle(g, feed) {
+// final = settle even without a deciding kill (void it). Otherwise a game whose kill feed isn't complete yet returns "retry".
+async function settle(g, feed, final) {
   if (!on() || !g || !g.win || !Array.isArray(g.P)) return; await load();
   const A = new Set(g.P.filter(r => r[1] === "A").map(r => lc(r[0]))), Bs = new Set(g.P.filter(r => r[1] === "B").map(r => lc(r[0])));
   let best = null;
@@ -361,6 +362,7 @@ async function settle(g, feed) {
   const gm = best.flip ? { ...g, score: [(g.score || [])[1], (g.score || [])[0]], win, P: g.P.map(r => [r[0], r[1] === "A" ? "B" : "A", ...r.slice(2)]) } : g;
   if (!gm.gameMvp) { const n = g.gameMvp || await gameMvp(g.id); if (n) gm.gameMvp = n; }
   const J = judge(m, gm, win, feed);
+  if (!final && !gm.ff && !J.oc.dkill) { log("settle later: kill feed not complete yet for game", g.id); return "retry"; }
   let r; try { r = await sb("POST", "rpc/settle_options", { p_market: m.id, p_winner: win, p_keys: J.keys, p_void: J.vd, p_game: g.id || null }); } catch (e) { return log("settle:", e.message); }
   delete B.open[m.id]; log("settled", m.id, "winner", win, J.keys.join(","), J.vd.length ? "void " + J.vd.join(",") : "", JSON.stringify(r));
   if (r && r.already) return;
@@ -368,7 +370,7 @@ async function settle(g, feed) {
   const f = v => Number(v).toLocaleString("en-US");
   const head = [`🅰 ${m.na.map(md).join(", ")}`, `🅱 ${m.nb.map(md).join(", ")}`, "",
     `⭐ MVP: **${md(J.oc.mvp || "–")}** · 🐌 LVP: **${md(J.lvp || "–")}** · 🎯 Deciding kill: **${md(J.oc.dkill || "–")}**${gm.score ? ` · Score ${gm.score[0]}–${gm.score[1]}${g.ff ? " (forfeit)" : ""}` : ""}`];
-  if (!L.length) return post({ title: `🏁 Team ${win} won · no bets on this one`, url: SITE + "#betting", description: head.join("\n") });
+  if (!L.length) return;   // nobody bet: no post (it was just noise in #betting)
   const won = L.filter(b => b.status === "won"), lost = L.filter(b => b.status === "lost"), vd = L.filter(b => b.status === "void");
   let ment = ""; const ids = [];
   try { const C = await sb("GET", "pilot_claims?status=eq.approved&select=discord_id,pilots(name)") || [], byName = {}; C.forEach(c => { if (c.discord_id && c.pilots) byName[lc(c.pilots.name)] = c.discord_id; });

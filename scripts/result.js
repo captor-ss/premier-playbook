@@ -30,7 +30,7 @@ const clock = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(
 // the go-ahead kill: after it the winners led for the rest of the game
 function decider(m, feed) {
   if (!Array.isArray(feed) || !feed.length) return null;
-  const side = {}; m.P.forEach(r => side[r[0]] = r[1]);
+  const side = sideMap(m);
   let lead = 0, pick = null;
   feed.slice().sort((a, b) => a[0] - b[0]).forEach(([t, k, v]) => {
     const ks = side[k], vs = side[v]; if (!ks || !vs || ks === vs) return;
@@ -59,9 +59,11 @@ function box(L, nm) {
 // deciding kill = the LAST knockout (3rd death) that put the eventual winners a pilot up from level numbers:
 // 4v4 → 4v3 if they never lose the lead; after a comeback (4v3 → 3v3 → 3v2) it's the 3v2 kill; at 11–11 (1v1) it's the last kill.
 // On a teamkill the winner who did the most damage to the knocked-out pilot gets it. No knockouts in the feed (some forfeits): none.
+// side of a pilot by name, also when the kill feed spells the name in other letter case
+function sideMap(m) { const S = {}; m.P.forEach(r => { S[r[0]] = r[1]; S[String(r[0]).toLowerCase()] = r[1]; }); return new Proxy(S, { get: (t, k) => typeof k === "string" ? (t[k] !== undefined ? t[k] : t[k.toLowerCase()]) : t[k] }); }
 function decidingKO(m, feed) {
   if (!Array.isArray(feed) || !feed.length || !m.win) return null;
-  const side = {}; m.P.forEach(r => side[r[0]] = r[1]);
+  const side = sideMap(m);
   // same-second trades (both die at 1v1): the winners' loss first, so the last word is theirs
   const F = feed.slice().sort((a, b) => a[0] - b[0] || (side[b[2]] === m.win) - (side[a[2]] === m.win)), D = {}, up = { A: 4, B: 4 }; let best = null;
   for (const e of F) { const v = side[e[2]]; if (!v) continue; D[e[2]] = (D[e[2]] || 0) + 1;
@@ -83,7 +85,7 @@ function firstOut(m, feed) {
 // game story from the kill feed: biggest deficit the winners came back from, clutch 1vN wins
 function story(m, feed) {
   if (!Array.isArray(feed) || !feed.length) return {};
-  const side = {}; m.P.forEach(r => side[r[0]] = r[1]);
+  const side = sideMap(m);
   const W = m.win, L = W === "A" ? "B" : "A", pts = { A: 0, B: 0 }, deaths = {}, out = { A: new Set(), B: new Set() };
   let worst = 0, clutch = null;
   feed.slice().sort((a, b) => a[0] - b[0]).forEach(e => {

@@ -145,6 +145,18 @@ async function post(embed, hook, extra) {
   if (!r.ok) throw new Error("webhook answered " + r.status);
 }
 
+// post and keep the message id (for edits later), and edit a webhook message in place
+async function postKeep(embed, hook) {
+  const body = { username: "Playbook", allowed_mentions: { parse: [] }, embeds: [{ url: SITE + "#prac", color: 0x5b9bff, footer: { text: "playbook.ssrl.gg" }, ...embed }] };
+  const r = await fetch((hook || HOOK) + "?wait=true", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(linkify(body)), signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw new Error("webhook answered " + r.status); try { return (await r.json()).id; } catch (e) { return null; }
+}
+async function editKept(id, embed, hook) {
+  if (!id) return false;
+  const body = { embeds: [{ url: SITE + "#prac", color: 0x5b9bff, footer: { text: "playbook.ssrl.gg" }, ...embed }] };
+  const r = await fetch((hook || HOOK) + "/messages/" + id, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(linkify(body)), signal: AbortSignal.timeout(20000) });
+  return r.ok;
+}
 /* ---------- results: read finished games straight from Subspace Reloaded ---------- */
 let SR = null;
 function results() {
@@ -152,7 +164,7 @@ function results() {
   return SR;
 }
 const SELF = { id: null };
-const R = { last: null, wait: {}, at: 0, games: [], starts: [], done: [] };
+const R = { last: null, wait: {}, at: 0, games: [], starts: [], done: [], retry: {} };
 // prac.json is a few minutes behind: add the results this watcher has already seen (streak, rating, record) on top of it
 function freshI(I) {
   const lastId = I.M && I.M.length ? Math.max(...I.M.map(m => +m.id || 0)) : 0;
@@ -214,14 +226,18 @@ async function checkResults(force) {
     R.last = Math.max(...ids); log("results from game", R.last);
     // catch up: open bets on games that ended while no watcher was running (e.g. a restart) are settled now, no posts here
     for (const id of ids.filter(n => n > R.last - 12).sort((a, b) => a - b)) {
-      try { const res = X.toGame(await X.get("/matches/svs-4v4-" + id)); if (res.g && res.g.P.length === 8) { R.done.push({ ...res.g, id }); await BET.settle({ ...res.g, id }, res.feed); } } catch (e) {}
+      try { const res = X.toGame(await X.get("/matches/svs-4v4-" + id)); if (res.g && res.g.P.length === 8) { R.done.push({ ...res.g, id }); if (await BET.settle({ ...res.g, id }, res.feed) === "retry") R.retry[id] = { n: 1, at: Date.now() + 120000 }; } } catch (e) {}
     }
     return;
   }
+  // bets waiting for a complete kill feed (deciding kill): re-read the game every 2 min, settle anyway after 6 tries
+  for (const [id, w] of Object.entries(R.retry)) { if (Date.now() < w.at) continue;
+    try { const res = X.toGame(await X.get("/matches/svs-4v4-" + id)); if (res.g) { const g0 = { ...res.g, id: +id }; try { g0.gameMvp = await BET.gameMvp(+id); } catch (e) {}
+      if (await BET.settle(g0, res.feed, w.n >= 6) === "retry") { w.n++; w.at = Date.now() + 120000; } else delete R.retry[id]; } } catch (e) { w.n++; w.at = Date.now() + 120000; if (w.n > 8) delete R.retry[id]; } }
   ids.filter(n => n > R.last).forEach(n => { if (!R.wait[n]) R.wait[n] = 0; });
   for (const id of Object.keys(R.wait).map(Number).sort((a, b) => a - b)) {
     let res; try { res = X.toGame(await X.get("/matches/svs-4v4-" + id)); } catch (e) { res = /^404 /.test(e.message) ? { skip: true } : { pending: true }; }
-    if (res.g && res.g.P.length === 8) { const g0 = { ...res.g, id }; try { g0.gameMvp = await BET.gameMvp(id); } catch (e) {} const g = asPreview(g0), e = X.embed(g, ALIASES || {}, res.feed); R.games.push(g); R.done.push(g0); R.done = R.done.slice(-30); LIVE.list.shift(); e.description += series(g); await post(e); log("posted result:", id, res.g.score.join("-")); delete R.wait[id]; try { await BET.settle(g0, res.feed); } catch (e) { log("betting:", e.message); } }
+    if (res.g && res.g.P.length === 8) { const g0 = { ...res.g, id }; try { g0.gameMvp = await BET.gameMvp(id); } catch (e) {} const g = asPreview(g0), e = X.embed(g, ALIASES || {}, res.feed); R.games.push(g); R.done.push(g0); R.done = R.done.slice(-30); LIVE.list.shift(); e.description += series(g); await post(e); log("posted result:", id, res.g.score.join("-")); try { await streakEnd(g); } catch (x) { log("streak end:", x.message); } delete R.wait[id]; try { if (await BET.settle(g0, res.feed) === "retry") R.retry[id] = { n: 1, at: Date.now() + 120000 }; } catch (e) { log("betting:", e.message); } }
     else if (res.skip || res.g || ++R.wait[id] > RESULT_TRIES) delete R.wait[id];
     R.last = Math.max(R.last, id);
   }
@@ -288,6 +304,15 @@ async function checkAlert(I) {
 
 /* ---------- #prac-alerts: high-level prac starting, two or more pracs running at once ---------- */
 const LIVE = { list: [], hq: 0, busy: 0, title: 0, streak: {} };
+// a finished game: streaks of pilots who lost end here; their streak post is edited to say so (no new post)
+async function streakEnd(g) {
+  const lostSide = g.win === "A" ? "B" : "A";
+  for (const r of g.P || []) { const k = BET.keyOf ? BET.keyOf(r[0]) : String(r[0]).toLowerCase(), S = LIVE.streak[k]; if (!S) continue;
+    if (r[1] !== lostSide) continue;
+    await editKept(S.id, { title: `🧊 Streak ended: ${S.name} (${S.st} wins in a row)`, url: SITE + "#player/" + encodeURIComponent(S.name), color: 0x5b9bff,
+      description: `${link(S.name)}'s run of **${S.st} straight wins** ended in prac #${g.id} (${(g.score || []).join("–")}).` }, ALERT).catch(() => {});
+    delete LIVE.streak[k]; log("streak ended:", S.name, S.st); }
+}
 const STREAK_ALERT = 5, TITLE_COOL_MIN = 60;
 async function liveAlerts(mt, I) {
   if (!ALERT) return;
@@ -315,12 +340,15 @@ async function liveAlerts(mt, I) {
       description: `${link(one)} (#1, ${r(one)}) and ${link(two)} (#2, ${r(two)}) are on opposite teams.\n\n**Team A:** ${team(mt.A)}\n**Team B:** ${team(mt.B)}${pa != null ? `\n\nWin chance **${pa}% – ${100 - pa}%**` : ""}` }, ALERT);
     log("alert: title match");
   }
-  // streak on the line: a pilot on STREAK_ALERT+ straight wins (once per streak)
+  // streak on the line: ONE post per streak (at STREAK_ALERT wins), edited as the streak grows; edited again when it ends (streakEnd)
   for (const n of all) { const o = I.pl[I.key(n)], st = o ? o.streak : 0, k = I.key(n);
-    if (st >= STREAK_ALERT && LIVE.streak[k] !== st) { LIVE.streak[k] = st;
-      await post({ title: `🔥 Streak on the line: ${n} (${st} wins in a row)`, url: SITE + "#player/" + encodeURIComponent(o.n || n), color: 0xff7a1a, footer: { text: "playbook.ssrl.gg" },
-        description: `${link(n)} has won **${st} pracs in a row**. Can ${mt.A.includes(n) ? "Team B" : "Team A"} stop it?\n\n**Team A:** ${team(mt.A)}\n**Team B:** ${team(mt.B)}` }, ALERT);
-      log("alert: streak", n, st); } }
+    if (st < STREAK_ALERT) continue; const S = LIVE.streak[k];
+    if (S && S.st === st) continue;
+    const emb = { title: `🔥 Streak on the line: ${n} (${st} wins in a row)`, url: SITE + "#player/" + encodeURIComponent(o.n || n), color: 0xff7a1a, footer: { text: "playbook.ssrl.gg · this post updates while the streak lasts" },
+      description: `${link(n)} has won **${st} pracs in a row**. Can ${mt.A.includes(n) ? "Team B" : "Team A"} stop it?\n\n**Team A:** ${team(mt.A)}\n**Team B:** ${team(mt.B)}` };
+    if (S && S.id && st > S.st && await editKept(S.id, emb, ALERT).catch(() => false)) { S.st = st; S.name = n; log("alert: streak updated", n, st); continue; }
+    LIVE.streak[k] = { st, name: n, id: await postKeep(emb, ALERT).catch(e => { log("streak post:", e.message); return null; }) };
+    log("alert: streak", n, st); }
   if (LIVE.list.length >= 2 && now - LIVE.busy > BUSY_COOL_MIN * 6e4) {
     LIVE.busy = now;
     await post({ title: `🔥 ${LIVE.list.length} pracs running at once`, url: SITE + "#prac", color: 0xff7a1a, footer: { text: "playbook.ssrl.gg" },
@@ -329,6 +357,16 @@ async function liveAlerts(mt, I) {
   }
 }
 
+// heartbeat for scripts/watchdog.js: credits_settings key preview_heartbeat (every 5 min, and at once on an error)
+const HB = { at: 0, v: { started: new Date().toISOString(), lastMsg: null, lastStart: null, err: null, errAt: null } };
+async function beat(err, force) {
+  const U = (process.env.SUPABASE_URL || "").replace(/\/$/, ""), K = process.env.SUPABASE_SERVICE_KEY || ""; if (!U || !K) return;
+  if (err) { HB.v.err = String(err).slice(0, 200); HB.v.errAt = new Date().toISOString(); }
+  if (!force && !err && Date.now() - HB.at < 5 * 6e4) return; HB.at = Date.now();
+  const h = { apikey: K, "content-type": "application/json", prefer: "resolution=merge-duplicates,return=minimal" }; if (!K.startsWith("sb_")) h.authorization = "Bearer " + K;
+  try { await fetch(U + "/rest/v1/credits_settings?on_conflict=key", { method: "POST", headers: h, signal: AbortSignal.timeout(10000),
+    body: JSON.stringify({ key: "preview_heartbeat", value: { ...HB.v, at: new Date().toISOString() }, note: "last sign of life from the Prac preview watcher (scripts/preview.js)" }) }); } catch (e) {}
+}
 async function loop(minutes) {
   if (!TOKEN || !CHANNEL || !HOOK) { log("missing secrets:", [!TOKEN && "DISCORD_BOT_TOKEN", !CHANNEL && "DISCOBOT_CHANNEL_ID", !HOOK && "PREVIEW_WEBHOOK"].filter(Boolean).join(", "), "- nothing to do"); return; }
   const end = Date.now() + minutes * 6e4;
@@ -341,9 +379,11 @@ async function loop(minutes) {
   let BET_CH = process.env.BETTING_CHANNEL_ID || "", betLast = "0";
   if (BET_CH) { try { const b0 = await dget(`/channels/${BET_CH}/messages?limit=1`); betLast = b0 && b0[0] ? b0[0].id : "0"; } catch (e) { log("#betting not readable by the bot:", e.message); BET_CH = ""; } }
   log("watching channel from message", last);
+  HB.v.err = null; await beat(null, true);
   while (Date.now() < end) {
     await sleep((Object.values(BET._B.open).some(x => x.status === "open") ? 4 : POLL_S) * 1000);
     try { await BET.tick(); } catch (e) { log("betting:", e.message); }
+    if (AL.lastStart) HB.v.lastStart = new Date(AL.lastStart).toISOString(); await beat();
     try {
       if (Date.now() - at > DATA_MIN * 6e4) { try { I = await loadData(); } catch (e) {} at = Date.now(); BET.keyOf = n => I.key(n); }
       try { await checkResults(false); } catch (e) { log("results:", e.message); }
@@ -352,7 +392,7 @@ async function loop(minutes) {
       try { const lg = R.games[R.games.length - 1]; if (lg && Date.now() - Date.parse(lg.at) > SESSION_GAP * 6e4 && !Object.keys(R.wait).length) await wrapUp(results()); } catch (e) { log("wrap-up:", e.message); }
       if (BET_CH) { try { const BL = await dget(`/channels/${BET_CH}/messages?after=${betLast}&limit=50`); if (BL && BL.length) { BL.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)); betLast = BL[BL.length - 1].id; for (const bm of BL) { try { await BET.discordCmd(bm); } catch (e) { log("betting:", e.message); } } } } catch (e) { if (/403|404/.test(e.message)) { log("#betting not readable by the bot:", e.message); BET_CH = ""; } } }
       const L = await dget(`/channels/${CHANNEL}/messages?after=${last}&limit=100`); if (!L || !L.length) continue;
-      L.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)); last = L[L.length - 1].id; seen += L.length;
+      L.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)); last = L[L.length - 1].id; seen += L.length; HB.v.lastMsg = L[L.length - 1].timestamp || new Date().toISOString(); HB.v.err = null;
       for (const m of L) {
         try { if (await BET.discordCmd(m)) continue; } catch (e) { log("betting:", e.message); }
         const t = textOf(m); if (!t) { empty++; continue; }
@@ -373,7 +413,7 @@ async function loop(minutes) {
         }
       }
       if (empty > 20 && !sent && empty === seen) { log("messages arrive without text: turn on Message Content Intent for the bot"); empty = 0; seen = 0; }
-    } catch (e) { log("error:", e.message); await sleep(15000); }
+    } catch (e) { log("error:", e.message); await beat(e.message); await sleep(15000); }
   }
   log("done:", sent, "previews,", seen, "messages read");
 }
@@ -383,4 +423,4 @@ async function loop(minutes) {
   if (a[0] === "--test") { const I = await loadData(), mt = parse(a[1] || ""); if (!mt) return console.log("could not read that line"); const e = build(mt, I); console.log(e.title + "\n" + e.description); return; }
   if (a[0] === "--loop") return loop(+a[1] || 340);
   console.log('usage: node scripts/preview.js --loop [minutes] | --test "Match started · svs-4v4 · a, b vs c, d"');
-})().catch(e => { console.error("preview failed:", e.message); process.exit(1); });
+})().catch(async e => { console.error("preview failed:", e.message); await beat("stopped: " + e.message, true); process.exit(1); });

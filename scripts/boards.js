@@ -111,12 +111,14 @@ async function board(name, hook, S, embeds) {
   V.pilots.forEach(p => { const k = p.n.toLowerCase(), was = new Set(S.seen[k] || []);
     const now = Object.keys(p.leg).map(id => "leg:" + id).concat(Object.keys(p.ach).map(id => "ach:" + id));
     if (seenBefore) now.filter(id => !was.has(id)).forEach(id => fresh.push({ p, id })); S.seen[k] = now; });
-  const feed = fresh.filter(f => f.id.startsWith("leg:") || process.env.UNLOCKS_ALL === "1").slice(0, 10);
+  // one combined post per run (it used to be one embed per unlock, 10+ posts at a time)
+  const all = fresh.filter(f => f.id.startsWith("leg:") || process.env.UNLOCKS_ALL === "1"), feed = all.slice(0, 25);
   if (feed.length) {
-    const E = feed.map(({ p, id }) => { const [kind, key] = id.split(":"), def = (kind === "leg" ? V.LEG : V.ACH).find(a => a[0] === key) || [key, key, "", 0], W = cnt(kind, key).length;
-      return { color: kind === "leg" ? 0xff5c5c : 0x3dd68c, title: `${kind === "leg" ? "💀" : "🎖"} ${p.n} unlocked ${def[1]}`, url: `${LINK}/?u=${encodeURIComponent(id)}#player/${encodeURIComponent(p.n)}`,
-        description: `${md(def[2])} · ${def[3]} XP\n${W <= 1 ? "First pilot ever to get it!" : `${W} pilots have it now (${Math.round(W / N * 100)}%)`}` }; });
-    if (DRY) log("feed", E.map(e => e.title)); else if (HOOK.feed) { for (const part of pack(E)) await call("POST", HOOK.feed.split("?")[0], { username: "Playbook", allowed_mentions: { parse: [] }, embeds: part }); log("feed posted", E.length); }
+    const L = feed.map(({ p, id }) => { const [kind, key] = id.split(":"), def = (kind === "leg" ? V.LEG : V.ACH).find(a => a[0] === key) || [key, key, "", 0], W = cnt(kind, key).length;
+      return `${kind === "leg" ? "💀" : "🎖"} [${md(p.n)}](${LINK}/?u=${encodeURIComponent(id)}#player/${encodeURIComponent(p.n)}) unlocked **${md(def[1])}** · ${md(def[2])} · ${def[3]} XP · ${W <= 1 ? "**first pilot ever!**" : `${W} pilots (${Math.round(W / N * 100)}%)`}`; });
+    const E = { color: 0xff5c5c, title: `💀 ${all.length} new unlock${all.length === 1 ? "" : "s"}`, url: `${LINK}/#quests`,
+      description: (L.join("\n") + (all.length > feed.length ? `\n…and ${all.length - feed.length} more on the Playbook` : "")).slice(0, 4000), footer: { text: "playbook.ssrl.gg · achievements and legendary challenges" } };
+    if (DRY) log("feed", E.title, "\n" + E.description); else if (HOOK.feed) { await call("POST", HOOK.feed.split("?")[0], { username: "Playbook", allowed_mentions: { parse: [] }, embeds: [E] }); log("feed posted", feed.length); }
   } else if (!seenBefore) log("feed: first run, current unlocks recorded without posting");
   if (!DRY) fs.writeFileSync(ST, JSON.stringify(S));
 })().catch(e => { console.error("boards failed:", e.message); process.exitCode = 1; });
