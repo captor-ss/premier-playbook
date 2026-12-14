@@ -20,21 +20,109 @@
         "Semifinals Sun 3 Jan 2027, Championship Sun 10 Jan 2027. Winners get a Champion cosmetic until the end of February 2027."
       ],
       "squads": [
-        { "name": "Chaos Theory", "captain": "Captor", "pilots": ["Captor", "the seven year itch", "Legacy", "turban", "dreamwin", "Caerbannog", "dev"] },
-        { "name": "Maximum Chaos In Theory", "captain": "aiti", "pilots": ["aiti", "BOMBED", "Euripedes", "Robo", "Ozn"] },
-        { "name": "Penguin Mafia", "captain": "Creature", "pilots": ["Creature", "Jon", "loveless", "kdak", "homie", "traxx", "Dequadin"] },
-        { "name": "Maximum Carnage", "captain": "Crescendo", "pilots": ["Crescendo", "Da Monkk", "banzi", "BoNe", "Kepi", "Carnage"] }
+        {
+          "name": "Chaos Theory",
+          "captain": "Captor",
+          "pilots": [
+            "Captor",
+            "the seven year itch",
+            "Legacy",
+            "turban",
+            "dreamwin",
+            "Caerbannog",
+            "dev"
+          ]
+        },
+        {
+          "name": "Maximum Chaos In Theory",
+          "captain": "aiti",
+          "pilots": [
+            "aiti",
+            "BOMBED",
+            "Euripedes",
+            "Robo",
+            "Ozn"
+          ]
+        },
+        {
+          "name": "Penguin Mafia",
+          "captain": "Creature",
+          "pilots": [
+            "Creature",
+            "Jon",
+            "loveless",
+            "kdak",
+            "homie",
+            "traxx",
+            "Dequadin"
+          ]
+        },
+        {
+          "name": "Maximum Carnage",
+          "captain": "Crescendo",
+          "pilots": [
+            "Crescendo",
+            "Da Monkk",
+            "banzi",
+            "BoNe",
+            "Kepi",
+            "Carnage"
+          ]
+        }
       ],
       "fixtures": [
-        { "r": 1, "m": 1, "a": "Maximum Carnage", "b": "Chaos Theory", "at": "2026-12-13T20:00:00Z", "game": 1 },
-        { "r": 1, "m": 2, "a": "Maximum Chaos In Theory", "b": "Penguin Mafia", "at": "2026-12-20T21:00:00Z" },
-        { "r": 2, "m": 3, "a": "Maximum Carnage", "b": "Maximum Chaos In Theory", "at": "2026-12-13T21:41:00Z", "game": 3 },
-        { "r": 2, "m": 4, "a": "Chaos Theory", "b": "Penguin Mafia", "at": "2026-12-13T21:00:00Z", "forfeit": "Penguin Mafia", "note": "Penguin Mafia forfeited. Reloaded game 4 (10–4) was played but does not count." },
-        { "r": 3, "m": 5, "a": "Maximum Carnage", "b": "Penguin Mafia", "at": "2026-12-20T20:00:00Z" },
-        { "r": 3, "m": 6, "a": "Chaos Theory", "b": "Maximum Chaos In Theory", "at": "2026-12-20T20:00:00Z" }
+        {
+          "r": 1,
+          "m": 1,
+          "a": "Maximum Carnage",
+          "b": "Chaos Theory",
+          "at": "2026-12-13T20:00:00Z",
+          "game": 1
+        },
+        {
+          "r": 1,
+          "m": 2,
+          "a": "Maximum Chaos In Theory",
+          "b": "Penguin Mafia",
+          "at": "2026-12-20T21:00:00Z"
+        },
+        {
+          "r": 2,
+          "m": 3,
+          "a": "Maximum Carnage",
+          "b": "Maximum Chaos In Theory",
+          "at": "2026-12-13T21:41:00Z",
+          "game": 3
+        },
+        {
+          "r": 2,
+          "m": 4,
+          "a": "Chaos Theory",
+          "b": "Penguin Mafia",
+          "at": "2026-12-13T21:00:00Z",
+          "game": 4
+        },
+        {
+          "r": 3,
+          "m": 5,
+          "a": "Maximum Carnage",
+          "b": "Penguin Mafia",
+          "at": "2026-12-20T20:00:00Z"
+        },
+        {
+          "r": 3,
+          "m": 6,
+          "a": "Chaos Theory",
+          "b": "Maximum Chaos In Theory",
+          "at": "2026-12-20T20:00:00Z"
+        }
       ],
-      "extraGames": { "4": "Played after the forfeit, not counted" },
-      "playoffs": { "semis": "2027-01-03", "final": "2027-01-10", "bestOf": 3, "seedLead": 2 }
+      "playoffs": {
+        "semis": "2027-01-03",
+        "final": "2027-01-10",
+        "bestOf": 3,
+        "seedLead": 2
+      }
     }
   ]
 }
