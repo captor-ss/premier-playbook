@@ -47,7 +47,7 @@ function parse(html) {
   }
   const cw = html.replace(/<[^>]+>/g, " ").match(/(\d+)\s*willing to captain/i); out.captains = cw ? +cw[1] : out.names.filter(x => x.cap).length;
   // the list ends where the page's next section starts; keep only as many names as the page counts
-  out.names = out.names.filter(x => !/^</.test(x.n) && !/^(season format|format|full rules|league rules|matches|squads|top|single|elimination|best of|playoff.*|v|·|pilots minimum)$/i.test(x.n));
+  out.names = out.names.filter(x => !/^</.test(x.n) && !/^(season format|format|full rules|league rules|matches|squads|top|single|elimination|best of|playoff.*|v|·|pilots minimum|signed up|willing to captain|captains?|pilots?)$/i.test(x.n.trim()));
   if (out.count != null && out.names.length > out.count) out.names = out.names.slice(0, out.count);
   if (out.count == null) out.count = out.names.length;
   return out;
