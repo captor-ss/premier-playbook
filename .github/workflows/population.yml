@@ -110,6 +110,8 @@ jobs:
             ZONE_TEST=0 timeout 40 node scripts/zone.js || true
             # Watchdog: DM the league admin (or #playbook) if the Prac preview watcher stops, keeps failing or #discobot goes silent (scripts/watchdog.js)
             timeout 40 node scripts/watchdog.js || true
+            # "Your Playbook week": Monday DM to pilots with a linked Discord account (scripts/your_week.js)
+            timeout 120 node scripts/your_week.js || true
             # Discord boards from the live Playbook: #challenger-levels, #achievements and the unlock feed (hourly, edited in place)
             if [ "$c" -eq 1 ] && [ "$BOARDS_NOW" = "true" ]; then BOARDS_FORCE=1 timeout 240 node scripts/boards.js || true; elif [ $((c % 12)) -eq 6 ]; then timeout 240 node scripts/boards.js || true; fi
             # Credits → Supabase ledger (every ladder + signed-up pilot; CREDITS_PILOTS overrides) and Season Two entries/charge, every 30 minutes
