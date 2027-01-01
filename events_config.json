@@ -8,7 +8,7 @@
       "host": "Creature",
       "site": "https://www.subspaceevents.com/holiday-classic/2026",
       "reloadedType": "svs-creatures-4v4",
-      "status": "Regular season",
+      "status": "Final",
       "start": "2026-12-13",
       "end": "2027-01-10",
       "format": [
@@ -17,7 +17,7 @@
         "One lineup slot is reserved for a NAUGHTY pilot with salary 7.0 or lower, in play until knocked out.",
         "Standings tiebreakers: head-to-head, then total kill differential.",
         "Playoffs: all 4 squads. Semifinals and final are best of three; the top 2 seeds start their semifinal 1–0 up.",
-        "Semifinals Sun 3 Jan 2027, Championship Sun 10 Jan 2027. Winners get a Champion cosmetic until the end of February 2027."
+        "Semifinals played Sun 20 Dec and Mon 21 Dec 2026, Championship Sun 10 Jan 2027 at 19:30 UTC (2:30 PM EST), best of three. Winners get a Champion cosmetic until the end of February 2027."
       ],
       "squads": [
         {
@@ -118,10 +118,22 @@
         }
       ],
       "playoffs": {
-        "semis": "2027-01-03",
+        "semis": "2026-12-20",
         "final": "2027-01-10",
         "bestOf": 3,
-        "seedLead": 2
+        "seedLead": 2,
+        "finalAt": "2027-01-10T19:30:00Z",
+        "semiGames": [
+          7,
+          8,
+          9
+        ],
+        "seeds": [
+          "Chaos Theory",
+          "Penguin Mafia",
+          "Maximum Chaos In Theory",
+          "Maximum Carnage"
+        ]
       }
     }
   ]
