@@ -60,7 +60,7 @@ function toGame(d, type) {
   const C = load("events_config.json", null); if (!C) return log("no events_config.json");
   const OLD = load("events.json", { events: [] }), out = { updated: new Date().toISOString(), events: [] };
   for (const ev of C.events || []) {
-    const prev = (OLD.events || []).find(x => x.id === ev.id) || {}, games = prev.games || [], feed = prev.feed || {};
+    const prev = (OLD.events || []).find(x => x.id === ev.id) || {}, games = (prev.games || []).slice(), feed = { ...(prev.feed || {}) };   // copies: OLD must stay unchanged, or the "anything new?" check below never sees the new games
     if (ev.reloadedType) {
       try {
         const have = new Set(games.map(g => +g.id)), ids = [];
