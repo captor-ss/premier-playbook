@@ -99,7 +99,7 @@ function optionRows(id, type, L, s) {
   const keep = new Set(L.filter(x => !x.done && x.q >= 0.02).sort((a, b) => b.q - a.q).slice(0, 10).map(x => x.k));
   return L.filter(x => x.done || keep.has(x.k)).map(x => ({ market_id: id, key: `w_${type}:${x.k}`, type: `w_${type}`, side: "A", subject: x.n,
     label: type === "streak" ? `${x.n} reaches a 5-win streak` : type === "tier" ? `${x.n} reaches ${x.t[0]}` : type === "top" ? `${x.n} is #1 on Sunday night` : `${x.n} plays the most pracs${x.now != null ? ` (${x.now} so far)` : ""}`,
-    prob: Math.round(Math.min(1, x.q) * 1000) / 1000, odds: Math.round(Math.min(hi, Math.max(lo, (1 - mg) * k / Math.max(x.q, 0.005))) * 100) / 100, ...(x.done ? { closed: true } : {}) }));
+    prob: Math.round(Math.min(1, x.q) * 1000) / 1000, odds: Math.round(Math.min(hi, Math.max(lo, (1 - mg) * k / Math.max(x.q, 0.005))) * 100) / 100, closed: !!x.done }));   // every row has the same keys: Supabase rejects a batch whose rows differ ("All object keys must match")
 }
 
 /* ---------- settle a finished week ---------- */
